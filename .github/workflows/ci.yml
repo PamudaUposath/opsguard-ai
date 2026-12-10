@@ -21,5 +21,13 @@ jobs:
           echo "No secret-like files tracked."
       - name: Check shell scripts parse
         run: bash -n scripts/check_env.sh
-  # Python unit tests (mocked) are added in M0 once the proof of concept exists.
-  # Real ThunderID/Ollama integration tests run locally only and are reported separately.
+
+  tests-mocked:
+    name: Python tests (mocked identity, no ThunderID/Ollama)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      - run: uv run pytest -q
+  # Real ThunderID/Ollama integration checks (poc/*.py) run locally only and are reported in PROGRESS.md.
