@@ -95,3 +95,14 @@ async def test_restart_scope_allows_restart(env):
     async with Client(url, auth=_token(keys, [SCOPE_READ, SCOPE_RESTART])) as c:
         res = await c.call_tool("restart_service", {"service": "payments"})
         assert res.data["service"] == "payments"
+
+
+async def test_langchain_bridge_only_wraps_permitted_tools(env):
+    from mcp_server.langchain_bridge import load_mcp_tools
+
+    keys, url = env
+    async with Client(url, auth=_token(keys, [SCOPE_READ])) as c:
+        tools = {t.name: t for t in await load_mcp_tools(c)}
+        assert set(tools) == {"get_service_health"}
+        out = await tools["get_service_health"].ainvoke({"service": "payments"})
+        assert '"service": "payments"' in out
