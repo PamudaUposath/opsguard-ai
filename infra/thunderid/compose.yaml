@@ -1,0 +1,43 @@
+# ThunderID local quick-start, adapted from the official v1.1.1 file:
+# https://github.com/thunder-id/thunderid/blob/v1.1.1/install/quick-start/docker-compose.yml
+# Change: image tag pinned via THUNDERID_TAG instead of `latest`.
+name: opsguard-thunderid
+
+x-image: &image ghcr.io/thunder-id/thunderid:${THUNDERID_TAG:-1.1.1}
+
+services:
+  thunderid-db-init:
+    image: *image
+    command: sh -c "cp -r /opt/thunderid/database/* /data/"
+    volumes:
+      - thunderid-db:/data
+    restart: "no"
+
+  thunderid-setup:
+    image: *image
+    command: ./setup.sh
+    volumes:
+      - thunderid-db:/opt/thunderid/database
+      - thunderid-certs:/opt/thunderid/config/certs
+      - thunderid-secrets:/opt/thunderid/config/secrets
+    depends_on:
+      thunderid-db-init:
+        condition: service_completed_successfully
+    restart: "no"
+
+  thunderid:
+    image: *image
+    depends_on:
+      thunderid-setup:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:8090:8090"
+    volumes:
+      - thunderid-db:/opt/thunderid/database
+      - thunderid-certs:/opt/thunderid/config/certs:ro
+      - thunderid-secrets:/opt/thunderid/config/secrets:ro
+
+volumes:
+  thunderid-db:
+  thunderid-certs:
+  thunderid-secrets:

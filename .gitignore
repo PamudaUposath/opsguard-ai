@@ -1,0 +1,59 @@
+# --- Secrets & local config (never commit) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+*.cert
+*.p12
+*.jks
+secrets/
+tokens*.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- Node.js ---
+node_modules/
+.npm/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- Docker & local services ---
+docker-compose.override.yml
+compose.override.yaml
+.docker/
+thunderid-*/
+thunderid-*.zip
+
+# --- Local data ---
+*.db
+*.sqlite
+*.sqlite3
+*.log
+logs/
+data/
+
+# --- Editors & OS ---
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

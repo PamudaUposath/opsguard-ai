@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  hygiene:
+    name: Repository hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fail if secret or env files are tracked
+        run: |
+          bad=$(git ls-files | grep -E '(^|/)\.env($|\.)|\.pem$|\.key$|\.p12$' | grep -v '\.env\.example$' || true)
+          if [ -n "$bad" ]; then echo "Tracked secret-like files:"; echo "$bad"; exit 1; fi
+          echo "No secret-like files tracked."
+      - name: Check shell scripts parse
+        run: bash -n scripts/check_env.sh
+  # Python unit tests (mocked) are added in M0 once the proof of concept exists.
+  # Real ThunderID/Ollama integration tests run locally only and are reported separately.
