@@ -1,6 +1,6 @@
 # OpsGuard AI | Progress
 
-**Milestone:** M0 (environment and identity feasibility), in progress
+**Milestone:** M0 (environment and identity feasibility): COMPLETE 2026-12-16 (8/8 checks passed). Next: M1
 **Last updated:** 2026-12-11
 
 ## Verified environment (user laptop, 2026-12-11)
@@ -15,6 +15,10 @@
 - ThunderID server v1.1.1 running in Docker; console login OK
 - ThunderID facts: issuer `https://localhost:8090`, token `/oauth2/token`, JWKS `/oauth2/jwks`; scope handles `services-read`, `services-restart`
 
+## Known limits (not yet verified)
+- Delegated user-to-agent token exchange not tested; do not claim it. M3 decides: verify support or use separate identities plus server-side user checks.
+- Real-ThunderID checks (poc/*.py) run locally only; CI runs mocked tests.
+
 ## Decisions
 - Dropped `langchain-mcp-adapters` 0.3.2: needs mcp<2, conflicts with fastmcp 4.2.8. MCP tools are wrapped for LangChain via the FastMCP client instead.
 - Ollama on host; thinking disabled for tool selection (`reasoning=False`).
@@ -26,7 +30,7 @@ pyproject.toml, uv.lock, .python-version, .env.example, .gitignore, infra/thunde
 ## M0 pass/fail checks
 | # | Check | Status |
 |---|-------|--------|
-| 1 | Human signs in to ThunderID (OIDC code + PKCE) | pending: needs recreated sign-in app + HUMAN_CLIENT_ID |
+| 1 | Human signs in to ThunderID (OIDC code + PKCE) | PASS 2026-12-16: admin saw both tools, simulated restart allowed. Before role assignment: scope `openid` only, no tools, restart refused |
 | 2 | Agent obtains token (client credentials) | PASS 2026-12-16: scope `services-read` only, aud = MCP URL |
 | 3 | FastMCP validates ThunderID token (iss, aud, sig, exp) | PASS 2026-12-16 (real token accepted, HTTP 200) |
 | 4 | Agent with `services-read` calls allowed tool | PASS 2026-12-16 (4a, 4b) |
@@ -45,4 +49,4 @@ pyproject.toml, uv.lock, .python-version, .env.example, .gitignore, infra/thunde
 Resolved: TLS trust (empty CA path in .env); ThunderID data was lost, OpsGuard MCP server/roles recreated (`invalid_target`).
 
 ## Next action
-Recreate sign-in app, set HUMAN_CLIENT_ID, run `poc.human_signin_check` (last M0 check).
+Commit M0. Start M1: three simulated microservices (orders, payments, inventory), metrics/logs, failure injection, smoke test.
