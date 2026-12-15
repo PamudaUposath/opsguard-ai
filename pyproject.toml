@@ -9,6 +9,7 @@ dependencies = [
     "langchain-ollama==1.2.0",
     "fastmcp==4.2.8",
     "thunderid==0.1.0",
+    "fastapi==0.168.1",
     "python-dotenv>=1.0",
 ]
 

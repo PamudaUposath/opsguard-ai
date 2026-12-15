@@ -1,6 +1,7 @@
 # OpsGuard AI | Progress
 
-**Milestone:** M0 (environment and identity feasibility): COMPLETE 2026-12-16 (8/8 checks passed). Next: M1
+**Milestone:** M0 (environment and identity feasibility): COMPLETE 2026-12-16 (8/8 checks passed).
+**Current:** M1 in progress (batches 1-2 built; verified in Claude sandbox only, user laptop run pending)
 **Last updated:** 2026-12-11
 
 ## Verified environment (user laptop, 2026-12-11)
@@ -14,6 +15,10 @@
 - langchain 1.5.3, langchain-ollama 1.2.0, fastmcp 4.2.8 (mcp 2.3.0), thunderid SDK 0.1.0
 - ThunderID server v1.1.1 running in Docker; console login OK
 - ThunderID facts: issuer `https://localhost:8090`, token `/oauth2/token`, JWKS `/oauth2/jwks`; scope handles `services-read`, `services-restart`
+
+## M1 status
+- Built (sandbox: 24 pytest pass; real-HTTP smoke 7/7 in http500, latency, pressure): services/app.py, run_all.py, detector.py, smoke.py, tests/test_services.py, tests/test_detector.py. Ports 9001-9003, localhost only; control endpoints need SERVICES_CONTROL_TOKEN.
+- Pending: laptop verification (pytest, run_all, `services.smoke`), then commit and mark M1 complete.
 
 ## Known limits (not yet verified)
 - Delegated user-to-agent token exchange not tested; do not claim it. M3 decides: verify support or use separate identities plus server-side user checks.
@@ -49,4 +54,4 @@ pyproject.toml, uv.lock, .python-version, .env.example, .gitignore, infra/thunde
 Resolved: TLS trust (empty CA path in .env); ThunderID data was lost, OpsGuard MCP server/roles recreated (`invalid_target`).
 
 ## Next action
-Commit M0. Start M1: three simulated microservices (orders, payments, inventory), metrics/logs, failure injection, smoke test.
+Run on laptop: `uv run pytest -q` (24), `services.run_all`, `services.smoke` (7/7). Then commit and start M2.
