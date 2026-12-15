@@ -26,21 +26,23 @@ pyproject.toml, uv.lock, .python-version, .env.example, .gitignore, infra/thunde
 ## M0 pass/fail checks
 | # | Check | Status |
 |---|-------|--------|
-| 1 | Human signs in to ThunderID (OIDC code + PKCE) | pending |
-| 2 | Agent obtains token (client credentials) | partial: token issued, iss/aud correct; scope was null, role fix applied, re-run pending |
-| 3 | FastMCP validates ThunderID token (iss, aud, sig, exp) | pending |
-| 4 | Agent with `services-read` calls allowed tool | pending |
-| 5 | Missing / invalid / wrong-audience token rejected (401) | pending |
-| 6 | Token without `services-restart`: restart tool hidden and call refused | pending |
+| 1 | Human signs in to ThunderID (OIDC code + PKCE) | pending: needs recreated sign-in app + HUMAN_CLIENT_ID |
+| 2 | Agent obtains token (client credentials) | PASS 2026-12-16: scope `services-read` only, aud = MCP URL |
+| 3 | FastMCP validates ThunderID token (iss, aud, sig, exp) | PASS 2026-12-16 (real token accepted, HTTP 200) |
+| 4 | Agent with `services-read` calls allowed tool | PASS 2026-12-16 (4a, 4b) |
+| 5 | Missing / invalid / wrong-audience token rejected (401) | PASS 2026-12-16 (5a-5d) |
+| 6 | Token without `services-restart`: restart tool hidden and call refused | PASS 2026-12-16 |
 | 7a | Ollama model makes a correct LangChain tool call | PASS (2026-12-11, qwen3.5:4b, 10.8 s, no restart call) |
-| 7b | LangChain agent calls a protected MCP tool | pending |
+| 7b | LangChain agent calls a protected MCP tool | PASS 2026-12-16 (qwen3.5:4b; only get_service_health offered; 1 call; answer correct) |
 
 ## Tests passed
 - `poc/ollama_tools_check.py`: PASS on user laptop.
-- `tests/test_mcp_auth.py` (mocked RSA key, no ThunderID): 8 passed in Claude sandbox; runs in CI.
+- `poc/agent_mcp_check.py`: PASS on user laptop 2026-12-16.
+- `tests/test_mcp_auth.py` (mocked key, no ThunderID): 9 passed on user laptop 2026-12-16; runs in CI.
+- `poc/mcp_access_check.py` (real ThunderID): 8/8 PASS on user laptop 2026-12-16.
 
 ## Blockers
-None known. Resolved: TLS trust (`THUNDERID_CA_CERT` was empty in .env).
+Resolved: TLS trust (empty CA path in .env); ThunderID data was lost, OpsGuard MCP server/roles recreated (`invalid_target`).
 
 ## Next action
-Re-run `poc/agent_token_check.py`; start `mcp_server.poc_server`; run `poc/mcp_access_check.py`.
+Recreate sign-in app, set HUMAN_CLIENT_ID, run `poc.human_signin_check` (last M0 check).
