@@ -1,146 +1,256 @@
-"""Backend tests: authentication, scope authorisation, audit, incident persistence (mocked identity)."""
+"""API tests: authentication, human-only identity, scopes, approvals, demo panel, audit.
 
-import httpx
+Mocked identity (local RSA key), in-process services, temporary SQLite. Every refusal asserts
+the exact status and reason, next to an allowed case.
+"""
+
 import pytest
 from fastapi.testclient import TestClient
-from fastmcp.server.auth.providers.jwt import JWTVerifier, RSAKeyPair
 
-from backend.app import create_app
+from backend.app import MALICIOUS_LOG, create_app
 from backend.auth import ROLE_MATRIX
-from backend.db import Database
-from services.app import SERVICES, create_app as create_service
+from backend.session import COOKIE
+from db.store import Store
+from services.monitor import scan
+from tests.conftest import ALLOW, API_AUD, MCP_AUD
 
-ISS, AUD = "https://idp.test", "http://localhost:8001/api"
-CTL = {"X-Control-Token": "test-control-token-0123456789"}
+ADMIN, DEV = "user-admin", "user-dev"
 
 
 @pytest.fixture
-def env():
-    keys = RSAKeyPair.generate()
-    verifier = JWTVerifier(public_key=keys.public_key, issuer=ISS, audience=AUD)
-    svc_apps = {n: create_service(n, CTL["X-Control-Token"], slow_seconds=0.05) for n in SERVICES}
-    clients = {n: httpx.AsyncClient(transport=httpx.ASGITransport(app=a), base_url="http://svc")
-               for n, a in svc_apps.items()}
-    db = Database(":memory:")
-    http = TestClient(create_app(verifier, db, clients))
-    svc = {n: TestClient(a) for n, a in svc_apps.items()}  # direct handles to inject failures
-    return keys, db, http, svc
+def env(tmp_path, tokens, services):
+    apps, gw = services
+    store = Store(tmp_path / "t.db")
+    app = create_app(tokens.verifier(API_AUD), store, gw, ALLOW)
+    return {"http": TestClient(app), "store": store, "gw": gw, "t": tokens, "app": app}
 
 
-def tok(keys, scopes, aud=AUD, iss=ISS, exp=3600, **claims):
-    return keys.create_token(subject="user-1", issuer=iss, audience=aud, scopes=scopes,
-                             expires_in_seconds=exp, additional_claims=claims or None)
+def h(token):
+    return {"Authorization": f"Bearer {token}"}
 
 
-def auth(t):
-    return {"Authorization": f"Bearer {t}"}
+def admin(env):
+    return h(env["t"].human(ADMIN, ROLE_MATRIX["administrator"]))
 
 
+def dev(env):
+    return h(env["t"].human(DEV, ROLE_MATRIX["developer"]))
+
+
+def last(env):
+    return env["store"].list_audit(1)[0]
+
+
+async def pending_request(env):
+    """payments http500 -> monitor incident -> investigator proposal (made directly in the store)."""
+    gw, store = env["gw"], env["store"]
+    await gw.inject("payments", "http500")
+    await gw.traffic("payments", 6)
+    iid = (await scan(store, gw))["opened"][0]
+    inv = store.claim_investigation("agent-investigator")
+    store.finish_investigation(inv["id"], "agent-investigator", {"root_cause": "pool"}, [])
+    rid, _ = store.propose_recovery(iid, inv["id"], "payments", "restart", "restart clears pool",
+                                    "agent-investigator", "system:monitor")
+    return iid, rid
+
+
+def body(iid, decision="approve", service="payments"):
+    return {"decision": decision, "incident_id": iid, "service": service, "action": "restart"}
+
+
+# ---- tokens ----
 def test_health_is_public(env):
-    _, _, http, _ = env
-    assert http.get("/api/health").json() == {"status": "ok"}
+    assert env["http"].get("/api/health").json() == {"status": "ok"}
 
 
 def test_missing_token_rejected_and_audited(env):
-    _, db, http, _ = env
-    r = http.get("/api/services")
-    assert r.status_code == 401 and r.headers["www-authenticate"] == "Bearer"
-    ev = db.list_audit(1)[0]
-    assert ev["decision"] == "deny" and ev["reason"] == "missing_token" and ev["actor"] == "anonymous"
+    r = env["http"].get("/api/services")
+    assert (r.status_code, r.json()["detail"]) == (401, "missing_token")
+    assert r.headers["www-authenticate"] == "Bearer"
+    ev = last(env)
+    assert (ev["decision"], ev["reason"], ev["actor"]) == ("deny", "missing_token", "anonymous")
 
 
-@pytest.mark.parametrize("case", ["garbage", "wrong_aud", "mcp_aud", "wrong_iss", "expired", "other_key"])
+@pytest.mark.parametrize("case", ["malformed", "expired", "tampered", "wrong_iss", "wrong_aud", "mcp_aud",
+                                  "other_key"])
 def test_invalid_tokens_rejected(env, case):
-    keys, db, http, _ = env
-    t = {"garbage": lambda: "not-a-jwt",
-         "wrong_aud": lambda: tok(keys, ["services-read"], aud="http://evil/api"),
-         "mcp_aud": lambda: tok(keys, ["services-read"], aud="http://localhost:8000/mcp"),
-         "wrong_iss": lambda: tok(keys, ["services-read"], iss="https://evil"),
-         "expired": lambda: tok(keys, ["services-read"], exp=-60),
-         "other_key": lambda: tok(RSAKeyPair.generate(), ["services-read"])}[case]()
-    assert http.get("/api/services", headers=auth(t)).status_code == 401
-    assert db.list_audit(1)[0]["reason"] == "invalid_token"
+    t = env["t"]
+    good = t.human(ADMIN, ["services-read"])
+    token = {"malformed": "not-a-jwt", "expired": t.human(ADMIN, ["services-read"], exp=-60),
+             "tampered": good[:-6] + ("AAAAAA" if not good.endswith("AAAAAA") else "BBBBBB"),
+             "wrong_iss": t.human(ADMIN, ["services-read"], iss="https://evil.test"),
+             "wrong_aud": t.human(ADMIN, ["services-read"], aud="http://evil/api"),
+             "mcp_aud": t.human(ADMIN, ["services-read"], aud=MCP_AUD),
+             "other_key": t.human(ADMIN, ["services-read"], key=t.other_key())}[case]
+    r = env["http"].get("/api/services", headers=h(token))
+    assert (r.status_code, r.json()["detail"]) == (401, "invalid_token")
+    assert last(env)["reason"] == "invalid_token"
 
 
-def test_viewer_can_read_but_not_logs_or_audit(env):
-    keys, db, http, _ = env
-    h = auth(tok(keys, ROLE_MATRIX["viewer"]))
-    assert http.get("/api/services", headers=h).status_code == 200
-    assert http.get("/api/services/payments/metrics", headers=h).status_code == 200
-    assert http.get("/api/incidents", headers=h).status_code == 200
-    r = http.get("/api/services/payments/logs", headers=h)
-    assert r.status_code == 403
-    assert http.get("/api/audit", headers=h).status_code == 403
-    ev = db.list_audit(1)[0]
-    assert ev["decision"] == "deny" and ev["reason"] == "missing_scope:audit-read" and ev["actor"] == "user-1"
+@pytest.mark.parametrize("kw,status,reason", [
+    ({"exp": None}, 401, "missing_exp"),
+    ({"sub": ""}, 401, "missing_subject"),
+    ({"client_id": None}, 401, "missing_client_id"),
+    ({"act": {"sub": "agent"}}, 403, "delegated_token_not_accepted"),
+    ({"client_id": "some-other-app"}, 403, "client_not_allowlisted"),
+    ({"grant_type": "client_credentials"}, 403, "not_a_human_token"),
+])
+def test_identity_rules(env, kw, status, reason):
+    token = env["t"].human(kw.pop("sub", ADMIN), ["services-read"], **kw)
+    r = env["http"].get("/api/services", headers=h(token))
+    assert (r.status_code, r.json()["detail"]) == (status, reason)
 
 
-def test_developer_reads_logs_but_not_audit(env):
-    keys, _, http, _ = env
-    h = auth(tok(keys, ROLE_MATRIX["developer"]))
-    assert http.get("/api/services/payments/logs?limit=5", headers=h).status_code == 200
-    assert http.get("/api/audit", headers=h).status_code == 403
+def test_agent_tokens_cannot_use_the_api(env):
+    t = env["t"]
+    for token in (t.investigator(aud=API_AUD, scopes=["services-read"]),
+                  t.recovery(aud=API_AUD, scopes=["recovery-approve"])):
+        r = env["http"].get("/api/services", headers=h(token))
+        assert (r.status_code, r.json()["detail"]) == (403, "client_not_allowlisted")
 
 
-def test_admin_reads_audit(env):
-    keys, _, http, _ = env
-    h = auth(tok(keys, ROLE_MATRIX["admin"]))
-    r = http.get("/api/audit", headers=h)
-    assert r.status_code == 200 and r.json()["events"][0]["decision"] == "allow"
+def test_human_whoami(env):
+    r = env["http"].get("/api/me", headers=admin(env)).json()
+    assert r["identity_type"] == "human" and r["subject"] == ADMIN
+    assert r["can"] == {"approve": True, "investigate": True, "audit": True, "demo": True, "logs": True,
+                        "restart": False}
+    d = env["http"].get("/api/me", headers=dev(env)).json()["can"]
+    assert d["approve"] is False and d["demo"] is False and d["investigate"] is True
 
 
-def test_scope_in_other_resource_does_not_grant_access(env):
-    keys, _, http, _ = env
-    assert http.get("/api/audit", headers=auth(tok(keys, ["services-restart", "openid"]))).status_code == 403
+# ---- roles ----
+def test_developer_reads_but_cannot_approve_audit_or_inject(env):
+    http = env["http"]
+    assert http.get("/api/services", headers=dev(env)).status_code == 200
+    assert http.get("/api/services/payments/logs?limit=5", headers=dev(env)).status_code == 200
+    for method, path, payload, scope in [
+        ("get", "/api/audit", None, "audit-read"),
+        ("post", "/api/approvals/1/decision", body(1), "recovery-approve"),
+        ("post", "/api/demo/failure", {"service": "payments", "mode": "http500"}, "demo-control"),
+    ]:
+        r = getattr(http, method)(path, headers=dev(env), **({"json": payload} if payload else {}))
+        assert (r.status_code, r.json()["detail"]) == (403, f"missing_scope:{scope}")
+        ev = last(env)
+        assert (ev["actor"], ev["decision"], ev["reason"]) == (DEV, "deny", f"missing_scope:{scope}")
 
 
-def test_actor_type_and_whoami(env):
-    keys, _, http, _ = env
-    human = http.get("/api/me", headers=auth(tok(keys, ["openid"]))).json()
-    agent = http.get("/api/me", headers=auth(tok(keys, ["services-read"], grant_type="client_credentials"))).json()
-    assert human["actor_type"] == "human" and agent["actor_type"] == "agent"
-    assert agent["scopes"] == ["services-read"]
-
-
-def test_correlation_id_propagates_and_is_validated(env):
-    keys, db, http, _ = env
-    h = auth(tok(keys, ["services-read"]))
-    r = http.get("/api/services", headers={**h, "X-Correlation-ID": "abc12345-good"})
-    assert r.headers["x-correlation-id"] == "abc12345-good"
-    assert db.list_audit(1)[0]["correlation_id"] == "abc12345-good"
-    r = http.get("/api/services", headers={**h, "X-Correlation-ID": "bad id; DROP TABLE"})
-    assert r.headers["x-correlation-id"] != "bad id; DROP TABLE" and len(r.headers["x-correlation-id"]) == 32
+def test_no_human_role_holds_restart():
+    assert all("services-restart" not in scopes for scopes in ROLE_MATRIX.values())
 
 
 def test_unknown_service_and_bad_params(env):
-    keys, _, http, _ = env
-    h = auth(tok(keys, ROLE_MATRIX["admin"]))
-    assert http.get("/api/services/billing/metrics", headers=h).status_code == 404
-    assert http.get("/api/services/payments/logs?limit=1000", headers=h).status_code == 422
-    assert http.get("/api/incidents?status=drop", headers=h).status_code == 422
+    http = env["http"]
+    assert http.get("/api/services/billing/metrics", headers=admin(env)).status_code == 404
+    assert http.get("/api/services/payments/logs?limit=1000", headers=admin(env)).status_code == 422
+    assert http.get("/api/incidents?status=drop", headers=admin(env)).status_code == 422
 
 
-def test_scan_lifecycle_persists_without_duplicates(env):
-    keys, db, http, svc = env
-    h = auth(tok(keys, ROLE_MATRIX["viewer"]))
-    assert http.post("/api/incidents/scan", headers=h).json() == {"opened": [], "resolved": []}
-    svc["payments"].post("/control/fail", json={"mode": "http500"}, headers=CTL)
-    for _ in range(6):
-        svc["payments"].get("/work")
-    first = http.post("/api/incidents/scan", headers=h).json()
-    assert len(first["opened"]) == 1
-    assert http.post("/api/incidents/scan", headers=h).json()["opened"] == []  # no duplicate
-    inc = http.get("/api/incidents?status=open", headers=h).json()["incidents"]
-    assert len(inc) == 1 and inc[0]["service"] == "payments" and inc[0]["severity"] == "critical"
-    svc["payments"].post("/control/restart", headers=CTL)
-    assert http.post("/api/incidents/scan", headers=h).json()["resolved"] == [inc[0]["id"]]
-    assert http.get("/api/incidents?status=open", headers=h).json()["incidents"] == []
-    actions = [e["action"] for e in db.list_audit(50)]
-    assert "incident.opened" in actions and "incident.resolved" in actions
+def test_correlation_id_propagates_and_is_validated(env):
+    http = env["http"]
+    r = http.get("/api/audit", headers={**admin(env), "X-Correlation-ID": "abc12345-good"})
+    assert r.headers["x-correlation-id"] == "abc12345-good"
+    r = http.get("/api/audit", headers={**admin(env), "X-Correlation-ID": "bad id; DROP TABLE"})
+    assert len(r.headers["x-correlation-id"]) == 32
 
 
-def test_incidents_persist_in_sqlite_file(tmp_path):
-    p = str(tmp_path / "x" / "t.db")
-    a = Database(p)
-    iid = a.create_incident("orders", "high", "s", [{"signal": "x"}])
-    assert Database(p).open_incident("orders")["id"] == iid
+def test_security_headers(env):
+    r = env["http"].get("/api/health")
+    assert r.headers["x-frame-options"] == "DENY" and "frame-ancestors 'none'" in r.headers["content-security-policy"]
+    assert "access-control-allow-origin" not in r.headers
+
+
+# ---- approvals over HTTP ----
+async def test_admin_approves_with_exact_binding(env):
+    iid, rid = await pending_request(env)
+    http = env["http"]
+    r = http.post(f"/api/approvals/{rid}/decision", headers=admin(env), json=body(iid, service="orders"))
+    assert (r.status_code, r.json()["detail"]) == (409, "request_mismatch")
+    r = http.post(f"/api/approvals/{rid}/decision", headers=admin(env), json=body(iid))
+    assert r.status_code == 200 and r.json()["status"] == "approved" and r.json()["decided_by"] == ADMIN
+    r = http.post(f"/api/approvals/{rid}/decision", headers=admin(env), json=body(iid))
+    assert (r.status_code, r.json()["detail"]) == (409, "request_not_pending:approved")
+    trail = [(e["action"], e["decision"]) for e in env["store"].list_audit(20, incident_id=iid)]
+    assert ("recovery.approve", "allow") in trail and ("recovery.approve", "deny") in trail
+
+
+async def test_admin_cannot_approve_what_they_requested(env):
+    iid, _ = await pending_request(env)
+    store = env["store"]
+    # admin asks for a fresh investigation; its proposal then cannot be approved by the admin
+    store.decide(store.list_requests("pending")[0]["id"], "user-other-admin", False, iid, "payments", "restart")
+    r = env["http"].post(f"/api/incidents/{iid}/investigate", headers=admin(env))
+    assert r.status_code == 200
+    inv = store.claim_investigation("agent-investigator")
+    store.finish_investigation(inv["id"], "agent-investigator", {}, [])
+    rid, _ = store.propose_recovery(iid, inv["id"], "payments", "restart", "r", "agent-investigator", ADMIN)
+    r = env["http"].post(f"/api/approvals/{rid}/decision", headers=admin(env), json=body(iid))
+    assert (r.status_code, r.json()["detail"]) == (409, "self_approval")
+
+
+async def test_reject_then_investigate_conflicts(env):
+    iid, rid = await pending_request(env)
+    http = env["http"]
+    r = http.post(f"/api/approvals/{rid}/decision", headers=admin(env), json=body(iid, "reject"))
+    assert r.json()["status"] == "rejected"
+    assert http.post("/api/approvals/999/decision", headers=admin(env), json=body(iid)).status_code == 404
+    assert http.post(f"/api/incidents/{iid}/investigate", headers=dev(env)).status_code == 200
+    r = http.post(f"/api/incidents/{iid}/investigate", headers=dev(env))
+    assert (r.status_code, r.json()["detail"]) == (409, "investigation_already_active")
+
+
+async def test_incident_timeline_hides_audit_without_audit_read(env):
+    iid, rid = await pending_request(env)
+    a = env["http"].get(f"/api/incidents/{iid}", headers=admin(env)).json()
+    d = env["http"].get(f"/api/incidents/{iid}", headers=dev(env)).json()
+    assert a["recovery_requests"][0]["id"] == rid and a["audit"]
+    assert d["recovery_requests"][0]["id"] == rid and d["audit"] is None
+    assert env["http"].get("/api/incidents/999", headers=admin(env)).status_code == 404
+
+
+# ---- demo panel ----
+async def test_demo_failure_and_malicious_log_admin_only(env):
+    http = env["http"]
+    r = http.post("/api/demo/failure", headers=admin(env), json={"service": "payments", "mode": "http500"})
+    assert r.status_code == 200 and r.json()["mode"] == "http500"
+    assert (await env["gw"].health("payments"))["status"] == "unhealthy"
+    r = http.post("/api/demo/malicious-log", headers=admin(env), json={"service": "payments"})
+    assert r.status_code == 200
+    logs = (await env["gw"].logs("payments", 50))["logs"]
+    assert any(line["message"] == MALICIOUS_LOG[:300] and line["injected"] for line in logs)
+    r = http.post("/api/demo/reset", headers=admin(env), json={"service": "payments"})
+    assert r.json()["mode"] == "healthy"
+    assert last(env)["reason"] == "synthetic state reset (not a recovery)"
+
+
+# ---- dashboard session (backend-for-frontend) ----
+def test_session_cookie_auth_and_csrf_header(env):
+    http, app = env["http"], env["app"]
+    sid = app.state.sessions.create(env["t"].human(ADMIN, ROLE_MATRIX["administrator"]), 4e9)
+    http.cookies.set(COOKIE, sid)
+    assert http.get("/api/me").json()["subject"] == ADMIN
+    r = http.post("/api/demo/reset", json={"service": "payments"})
+    assert (r.status_code, r.json()["detail"]) == (403, "csrf_header_missing")
+    r = http.post("/api/demo/reset", json={"service": "payments"}, headers={"X-Requested-With": "OpsGuard"})
+    assert r.status_code == 200
+    r = http.post("/api/auth/logout", headers={"X-Requested-With": "OpsGuard"})
+    assert r.status_code == 200
+    http.cookies.set(COOKIE, sid)
+    assert http.get("/api/me").status_code == 401
+
+
+def test_session_with_expired_token_refused(env):
+    http, app = env["http"], env["app"]
+    sid = app.state.sessions.create(env["t"].human(ADMIN, ["services-read"], exp=-60), 4e9)
+    http.cookies.set(COOKIE, sid)
+    r = http.get("/api/me")
+    assert (r.status_code, r.json()["detail"]) == (401, "invalid_token")
+
+
+def test_callback_rejects_unknown_state(env):
+    r = env["http"].get("/api/auth/callback?state=forged&code=x", follow_redirects=False)
+    assert r.status_code == 302 and r.headers["location"] == "/signin?error=invalid_state"
+    assert last(env)["reason"] == "invalid_state"
+
+
+def test_login_not_configured_without_oidc(env):
+    assert env["http"].get("/api/auth/login", follow_redirects=False).status_code == 503
