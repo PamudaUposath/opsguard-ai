@@ -235,3 +235,38 @@ async def test_langchain_bridge_wraps_only_permitted_tools(env):
         assert set(tools) == {"get_service_health", "get_service_metrics"}
         out = await tools["get_service_health"].ainvoke({"service": "payments"})
         assert '"service": "payments"' in out
+
+
+# ---- monitor and audit ----
+async def test_monitor_waits_for_a_restart_that_is_still_being_verified(env):
+    """Resolving between restart and verification would record 'without a recovery action'."""
+    store = env["store"]
+    iid = await open_payments_incident(env)
+    rid, _ = store.propose_recovery(iid, None, "payments", "restart", "r", "agent-investigator", "system:monitor")
+    store.decide(rid, "user-admin", True, iid, "payments", "restart")
+    store.consume_approval(rid, "agent-recovery", iid, "payments", "restart")
+    await env["gw"].restart("payments")
+    assert (await scan(store, env["gw"]))["resolved"] == []
+    store.record_outcome(rid, "agent-recovery", True, {})
+    assert (await scan(store, env["gw"]))["resolved"] == [iid]
+    assert f"request {rid}, verified" in store.get_incident(iid)["resolution"]
+
+
+async def test_idle_agent_polling_does_not_flood_the_audit_log(env):
+    store, t = env["store"], env["tokens"]
+    for _ in range(3):
+        assert not (await call(env["url"], t.investigator(), "claim_investigation"))[0]
+        assert not (await call(env["url"], t.recovery(), "list_approved_recoveries"))[0]
+    assert store.list_audit() == []
+    await call(env["url"], t.recovery(scopes=[]), "list_approved_recoveries")  # denials are always recorded
+    assert store.list_audit()[0]["decision"] == "deny"
+    await open_payments_incident(env)
+    await call(env["url"], t.investigator(), "claim_investigation")  # so is a poll that finds work
+    assert (store.list_audit()[0]["action"], store.list_audit()[0]["decision"]) == ("mcp.claim_investigation", "allow")
+
+
+async def test_out_of_range_incident_id_is_denied_and_audited(env):
+    res = await call(env["url"], env["tokens"].investigator(), "execute_restart",
+                     {"request_id": 1, "incident_id": 2**70, "service": "payments"})
+    assert res == (True, "denied: identity_not_permitted:investigator")
+    assert env["store"].list_audit()[0]["action"] == "mcp.execute_restart"

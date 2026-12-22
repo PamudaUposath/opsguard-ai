@@ -18,6 +18,7 @@ from urllib.parse import urlencode
 import httpx
 
 COOKIE = "opsguard_session"
+STATE_COOKIE = "opsguard_signin"  # ties a sign-in to the browser that started it
 STATE_TTL = 600
 MAX_SESSIONS = 200
 
@@ -38,17 +39,19 @@ class SessionStore:
         self._sessions: dict[str, tuple[str, float]] = {}       # sid -> (access_token, expires)
         self._lock = threading.Lock()
 
-    def begin(self, settings: OidcSettings, next_path: str) -> str:
+    def begin(self, settings: OidcSettings, next_path: str) -> tuple[str, str]:
+        """Start a sign-in. Returns (ThunderID URL, state)."""
         verifier = secrets.token_urlsafe(64)
         challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
         state = secrets.token_urlsafe(24)
         with self._lock:
             self._purge()
             self._pending[state] = (verifier, time.time() + STATE_TTL, next_path)
-        return f"{settings.issuer}/oauth2/authorize?" + urlencode({
+        url = f"{settings.issuer}/oauth2/authorize?" + urlencode({
             "response_type": "code", "client_id": settings.client_id, "redirect_uri": settings.redirect_uri,
             "scope": " ".join(["openid", *settings.scopes]), "state": state, "resource": settings.resource,
             "code_challenge": challenge, "code_challenge_method": "S256"})
+        return url, state
 
     def take_state(self, state: str) -> tuple[str, str] | None:
         """Single use: a state value works once and only before it expires."""

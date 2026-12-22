@@ -43,6 +43,7 @@ class SimState:
         self.errors = 0
         self.restarts = 0
         self.mode: Mode = "healthy"
+        self.generation = 0  # goes up when the metric window is cleared
 
     def log(self, level: str, message: str, **extra) -> None:
         self.logs.append({"ts": datetime.now(timezone.utc).isoformat(timespec="milliseconds"),
@@ -52,9 +53,13 @@ class SimState:
     def resources(self) -> tuple[float, float]:
         return (95.0, 91.0) if self.mode == "pressure" else (12.0, 35.0)  # cpu %, mem %
 
+    def clear_window(self) -> None:
+        self.recent.clear()
+        self.generation += 1
+
     def reset(self, reason: str) -> None:
         self.mode = "healthy"
-        self.recent.clear()
+        self.clear_window()
         self.log("INFO", f"service state reset ({reason})")
 
 
@@ -75,7 +80,7 @@ def create_app(name: str, control_token: str, slow_seconds: float = 1.5) -> Fast
     async def work():
         """Simulated business request."""
         rid = uuid.uuid4().hex[:8]
-        start = time.perf_counter()
+        start, generation = time.perf_counter(), st.generation
         status, body = 200, {"service": name, "ok": True, "synthetic": True}
         if st.mode == "latency":
             await asyncio.sleep(st.slow_seconds)
@@ -89,7 +94,8 @@ def create_app(name: str, control_token: str, slow_seconds: float = 1.5) -> Fast
         ms = (time.perf_counter() - start) * 1000
         st.requests += 1
         st.errors += status >= 500
-        st.recent.append((ms, status >= 500))
+        if generation == st.generation:  # a request from before a restart says nothing about the new state
+            st.recent.append((ms, status >= 500))
         return JSONResponse(body, status_code=status)
 
     @app.get("/health")
@@ -121,7 +127,7 @@ def create_app(name: str, control_token: str, slow_seconds: float = 1.5) -> Fast
     @app.post("/control/fail", dependencies=[Depends(require_control)])
     async def control_fail(req: FailRequest):
         st.mode = req.mode
-        st.recent.clear()
+        st.clear_window()
         st.log("INFO", f"failure injection: mode={req.mode} (synthetic test control)")
         return {"service": name, "mode": req.mode}
 

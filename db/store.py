@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SCHEMA_VERSION = 2
 ACTIONS = ("restart",)  # the only recovery action that exists; nothing can delete data
 DEFAULT_APPROVAL_TTL = 300  # seconds an approval stays usable
+STALE_RECOVERY = 60  # seconds after which a restart without a recorded outcome counts as interrupted
 STALE_INVESTIGATION = 600  # seconds after which a 'running' investigation counts as abandoned
 
 # v0 = the M1 store (incidents only). v1 adds everything below.
@@ -189,7 +191,7 @@ class Store:
     def _migrate(self) -> None:
         conn = self._connect()
         try:
-            conn.execute("PRAGMA journal_mode = WAL")
+            _use_wal(conn)
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
                 raise RuntimeError(f"database schema v{version} is newer than this code (v{SCHEMA_VERSION})")
@@ -201,6 +203,9 @@ class Store:
         if has_data:
             self._backup(f"v{version}")
         with self._tx() as c:  # whole migration in one transaction (executescript would commit early)
+            version = c.execute("PRAGMA user_version").fetchone()[0]
+            if version == SCHEMA_VERSION:  # another process migrated while we waited for the lock
+                return
             script = (SCHEMA_V0 + SCHEMA_V1 if version < 1 else "") + SCHEMA_V2
             for stmt in _statements(script):
                 c.execute(stmt)
@@ -235,11 +240,18 @@ class Store:
             return cur.lastrowid, True
 
     def resolve_incident(self, incident_id: int, resolution: str) -> bool:
-        """Mark an open incident resolved. Returns False if it is not open or does not exist."""
+        """Mark an open incident resolved. Returns False if it is not open or does not exist.
+        Undecided or unused requests and queued investigations of resolved incidents are closed too:
+        nobody can act on them any more, so they must not stay listed as waiting."""
         t = iso(now())
         with self._tx() as c:
-            return c.execute("UPDATE incidents SET status = 'resolved', resolved_at = ?, updated_at = ?, resolution = ?"
+            done = c.execute("UPDATE incidents SET status = 'resolved', resolved_at = ?, updated_at = ?, resolution = ?"
                              " WHERE id = ? AND status = 'open'", (t, t, resolution[:300], incident_id)).rowcount == 1
+            resolved = "incident_id IN (SELECT id FROM incidents WHERE status = 'resolved')"
+            c.execute(f"UPDATE recovery_requests SET status = 'expired' WHERE status IN ('pending', 'approved') AND {resolved}")
+            c.execute("UPDATE investigations SET status = 'failed', error = 'incident_resolved', finished_at = ?"
+                      f" WHERE status = 'queued' AND {resolved}", (t,))
+            return done
 
     def get_incident(self, incident_id: int) -> dict | None:
         with self._tx(immediate=False) as c:
@@ -285,6 +297,7 @@ class Store:
     def claim_investigation(self, agent: str) -> dict | None:
         """Atomically take the oldest queued investigation whose incident is still open."""
         with self._tx() as c:
+            self._fail_abandoned(c)
             row = c.execute(
                 "UPDATE investigations SET status = 'running', agent = ?, started_at = ? WHERE id = ("
                 " SELECT v.id FROM investigations v JOIN incidents i ON i.id = v.incident_id"
@@ -398,11 +411,20 @@ class Store:
             return False, "approval_rejected"
         if r["status"] == "pending":
             return False, "approval_not_granted"
+        if r["status"] == "expired" and (r["expires_at"] is None or r["expires_at"] > t):
+            return False, "incident_not_open"  # closed early by resolve_incident
         if r["status"] == "expired" or r["expires_at"] <= t:
             return False, "approval_expired"
         if executor in {r["decided_by"], r["proposed_by"], r["requested_by"]}:
             return False, "executor_is_approver_or_proposer"
         return False, "incident_not_open"
+
+    def recovery_in_progress(self, incident_id: int) -> bool:
+        """True while a restart has used its approval but its verified outcome is not recorded yet."""
+        with self._tx(immediate=False) as c:
+            return c.execute("SELECT 1 FROM recovery_requests WHERE incident_id = ? AND status = 'consumed'"
+                             " AND outcome_status IS NULL AND executed_at > ?",
+                             (incident_id, iso(now() - timedelta(seconds=STALE_RECOVERY)))).fetchone() is not None
 
     def record_outcome(self, request_id: int, executor: str, succeeded: bool, outcome: dict) -> bool:
         with self._tx() as c:
@@ -485,6 +507,19 @@ class Store:
         return {"incident": inc, "investigations": self.list_investigations(incident_id),
                 "recovery_requests": self.list_requests(incident_id=incident_id),
                 "audit": self.list_audit(200, incident_id=incident_id)}
+
+
+def _use_wal(conn: sqlite3.Connection) -> None:
+    """Switch to WAL. SQLite can refuse this at once, ignoring busy_timeout, while another process
+    opens the same new file, so retry briefly."""
+    for attempt in range(50):
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+            return
+        except sqlite3.OperationalError as e:
+            if "locked" not in str(e) or attempt == 49:
+                raise
+            time.sleep(0.1)
 
 
 def _statements(script: str) -> list[str]:

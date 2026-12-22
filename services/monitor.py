@@ -43,7 +43,7 @@ async def scan(store: Store, gw: ServiceGateway, auto_investigate: bool = True) 
                     inv, reason = store.queue_investigation(iid, ACTOR)
                     store.audit(cid, ACTOR, ACTOR_TYPE, "investigation.queue", name,
                                 "allow" if inv else "deny", reason, iid)
-        elif current:
+        elif current and not store.recovery_in_progress(current["id"]):  # else: decide on the next scan
             done = [r for r in store.list_requests("consumed", incident_id=current["id"])
                     if r["outcome_status"] == "succeeded"]
             resolution = (f"signals cleared after approved restart (request {done[0]['id']}, verified)"

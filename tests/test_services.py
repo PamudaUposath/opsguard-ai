@@ -1,5 +1,8 @@
 """Tests for the simulated microservices (no ThunderID, no Ollama)."""
 
+import asyncio
+
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -73,3 +76,17 @@ def test_short_control_token_rejected():
         create_app("orders", "short")
     with pytest.raises(ValueError):
         create_app("billing", TOKEN)
+
+
+async def test_request_in_flight_during_restart_does_not_pollute_new_metrics():
+    """A slow request that began before the restart must not count against the restarted service."""
+    transport = httpx.ASGITransport(app=create_app("payments", TOKEN, slow_seconds=0.3))
+    async with httpx.AsyncClient(transport=transport, base_url="http://svc") as c:
+        await c.post("/control/fail", json={"mode": "latency"}, headers=H)
+        slow = asyncio.create_task(c.get("/work"))
+        await asyncio.sleep(0.1)
+        await c.post("/control/restart", headers=H)
+        assert (await slow).status_code == 200
+        m = (await c.get("/metrics")).json()
+        assert (m["window_requests"], m["latency_p95_ms"]) == (0, 0.0)
+        assert m["requests_total"] == 1

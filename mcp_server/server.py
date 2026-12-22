@@ -48,6 +48,10 @@ TOOL_POLICY: dict[str, tuple[str, frozenset[str]]] = {
     "list_approved_recoveries": (SERVICES_RESTART, frozenset({RECOVERY})),
     "execute_restart": (SERVICES_RESTART, frozenset({RECOVERY})),
 }
+# Called every few seconds by idle agents -> does this result contain work? Allowed calls that find
+# nothing are not audited (they would bury the real events); denials always are.
+POLL_TOOLS = {"claim_investigation": lambda r: r["investigation_id"] is not None,
+              "list_approved_recoveries": lambda r: bool(r["approved"])}
 READ_TOOLS = ("get_service_health", "get_service_metrics", "get_service_logs", "get_incident")
 
 Service = Literal["orders", "payments", "inventory"]
@@ -99,9 +103,20 @@ class ToolAuthorization(Middleware):
         args = context.message.arguments or {}
         ident, reason = self._identity()
         ok, why = decide(ident, reason, name)
-        incident = args.get("incident_id") if isinstance(args.get("incident_id"), int) else None
-        self.store.audit(uuid.uuid4().hex, ident.subject if ident else "unknown", ident.kind if ident else "unknown",
-                         f"mcp.{name}", str(args.get("service", name)), "allow" if ok else "deny", why, incident)
+        incident = args.get("incident_id")
+        if not isinstance(incident, int) or not 0 < incident < 2**63:  # must fit SQLite, or the audit row is lost
+            incident = None
+
+        def audit() -> None:
+            self.store.audit(uuid.uuid4().hex, ident.subject if ident else "unknown", ident.kind if ident else "unknown",
+                             f"mcp.{name}", str(args.get("service", name)), "allow" if ok else "deny", why, incident)
+
+        if ok and name in POLL_TOOLS:
+            result = await call_next(context)
+            if POLL_TOOLS[name](result.structured_content):
+                audit()
+            return result
+        audit()
         if not ok:
             raise ToolError(f"denied: {why}")
         return await call_next(context)

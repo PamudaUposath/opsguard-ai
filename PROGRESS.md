@@ -38,6 +38,17 @@
 - Step 1 + 2 below: single store (`e9ee6aa`), MCP v1, API rework with PKCE backend-for-frontend, monitor, investigator and recovery agents (`1ca1bef`). 116 mocked tests.
 - Real model (mocked identity), 6/6: evidence-based restart proposals; bait ignored (see docs/test-results.md).
 
+## Review fixes 23 Dec (mocked tests; not yet run with real ThunderID or Ollama)
+Each was reproduced by a failing test first:
+- Security: a model could pass a hidden `_name` argument to a read tool and call `submit_findings`, forging a restart proposal (human approval was still required). The tool name is now fixed by the runner.
+- Security: a sign-in callback link worked in any browser (login CSRF). The state is now tied to the browser that started it.
+- Investigations could stay "running" for ever: answer without uncertainty/rationale, long tool arguments, refused submission, token expiring mid-run, crashed agent.
+- Resolved incidents left requests "awaiting a decision" and investigations "queued".
+- A slow request from before a restart kept the restarted service above the latency threshold.
+- The monitor could record "without a recovery action" while a restart was still being verified.
+- Idle agent polling (about 50 rows a minute) buried real events in the audit log. Polls that find no work are no longer recorded; denials still are.
+- Out-of-range IDs caused HTTP 500; simultaneous first starts could fail the database migration.
+
 ## Plan
 1. ~~M2 rework~~ done.
 2. ~~M3/M4 workflow without UI~~ done (mocked + real model); real ThunderID run pending step 3.

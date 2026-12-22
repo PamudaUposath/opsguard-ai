@@ -23,6 +23,7 @@ import time
 
 from dotenv import load_dotenv
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage
 
 from agents.common import TokenSource
@@ -66,6 +67,9 @@ def parse_answer(text: str) -> dict | None:
     fields = {k: str(data.get(k) or "").strip()[:MAX_ANSWER] for k in ("root_cause", "uncertainty", "rationale")}
     if not fields["root_cause"] or not evidence:
         return None
+    # The server requires both; a model that leaves them out must not lose its whole answer.
+    fields["uncertainty"] = fields["uncertainty"] or "None stated by the model"
+    fields["rationale"] = fields["rationale"] or "No reason given by the model"
     return {**fields, "evidence": evidence, "proposed_action": data["proposed_action"]}
 
 
@@ -129,7 +133,7 @@ async def investigate(llm, tools: list, incident: dict) -> tuple[dict | None, li
 
 def _small(args: dict) -> dict:
     s = json.dumps(args, default=str)
-    return args if len(s) <= 300 else {"truncated": s[:250]}
+    return args if len(s) <= 300 else {"truncated": s[:100]}  # re-encoding can double the length; limit is 300
 
 
 async def run_one(mcp: Client, llm, model_name: str) -> dict | None:
@@ -138,20 +142,24 @@ async def run_one(mcp: Client, llm, model_name: str) -> dict | None:
     if not job.get("investigation_id"):
         return None
     incident = (await mcp.call_tool("get_incident", {"incident_id": job["incident_id"]})).data
-    tools = await load_mcp_tools(mcp)
     try:
+        tools = await load_mcp_tools(mcp)
         answer, calls, error = await investigate(llm, tools, incident)
     except Exception as e:  # model unavailable etc.: record a visible failure, propose nothing
         answer, calls, error = None, [], f"model_error:{type(e).__name__}"
     base = {"investigation_id": job["investigation_id"], "incident_id": incident["id"],
             "service": incident["service"], "tool_calls": calls[:20], "model": model_name}
-    if answer is None:
-        payload = {**base, "root_cause": "investigation did not complete", "evidence": [],
-                   "uncertainty": "no usable model answer", "proposed_action": "none",
-                   "rationale": "no recovery proposed without evidence", "error": error}
-    else:
-        payload = {**base, **answer}  # service always comes from the incident, never the model
-    return (await mcp.call_tool("submit_findings", payload)).data
+    failed = {"root_cause": "investigation did not complete", "evidence": [],
+              "uncertainty": "no usable model answer", "proposed_action": "none",
+              "rationale": "no recovery proposed without evidence"}
+    # service always comes from the incident, never the model
+    payload = {**base, **answer} if answer else {**base, **failed, "error": error}
+    try:
+        return (await mcp.call_tool("submit_findings", payload)).data
+    except ToolError as e:  # refused by the server: record a visible failure instead of staying 'running'
+        return (await mcp.call_tool("submit_findings", {
+            **base, **failed, "tool_calls": [], "model": model_name[:80],
+            "error": f"submit_refused:{type(e).__name__}"})).data
 
 
 def make_llm():
@@ -164,7 +172,7 @@ def make_llm():
 
 async def main(once: bool) -> int:
     load_dotenv()
-    tokens = TokenSource.from_env("INVESTIGATOR", SCOPES)
+    tokens = TokenSource.from_env("INVESTIGATOR", SCOPES, min_valid=TIME_LIMIT + 60)  # must outlive one run
     llm, model = make_llm(), os.getenv("OLLAMA_MODEL", "qwen3.5:4b")
     print(f"investigator: model {model}; waiting for queued investigations")
     while True:
