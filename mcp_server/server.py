@@ -14,6 +14,7 @@ Tool output is synthetic service data and is bounded in size. No tool can run co
 the host, Docker or a database file, or restart anything without an approval.
 """
 
+import json
 import os
 import uuid
 from typing import Annotated, Literal
@@ -26,7 +27,7 @@ from fastmcp.server.auth import RemoteAuthProvider, TokenVerifier
 from fastmcp.server.auth.providers.jwt import JWTVerifier
 from fastmcp.server.dependencies import get_access_token
 from fastmcp.server.middleware import Middleware, MiddlewareContext
-from pydantic import Field
+from pydantic import BaseModel, Field, field_validator
 
 from db.store import Store
 from security.identity import INVESTIGATOR, RECOVERY, Allowlist, Identity, classify
@@ -51,6 +52,20 @@ READ_TOOLS = ("get_service_health", "get_service_metrics", "get_service_logs", "
 
 Service = Literal["orders", "payments", "inventory"]
 Short = Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class ToolCallRecord(BaseModel):
+    """What the model asked for during an investigation, as recorded by the runner."""
+    tool: Annotated[str, Field(max_length=60)]
+    args: dict = {}
+    outcome: Annotated[str, Field(max_length=40)] = ""  # ok | error | refused:not_offered | limit
+
+    @field_validator("args")
+    @classmethod
+    def small(cls, v: dict) -> dict:
+        if len(json.dumps(v, default=str)) > 300:
+            raise ValueError("args too large")
+        return v
 
 
 def decide(identity: Identity | None, reason: str, tool: str) -> tuple[bool, str]:
@@ -162,7 +177,9 @@ def build_server(verifier: TokenVerifier, authorization_server: str, base_url: s
     def submit_findings(investigation_id: int, incident_id: int, root_cause: Short,
                         evidence: Annotated[list[Annotated[str, Field(max_length=300)]], Field(max_length=10)],
                         uncertainty: Short, proposed_action: Literal["restart", "none"], service: Service,
-                        rationale: Short, error: Annotated[str, Field(max_length=500)] = "") -> dict:
+                        rationale: Short, error: Annotated[str, Field(max_length=500)] = "",
+                        tool_calls: Annotated[list[ToolCallRecord], Field(max_length=20)] = [],
+                        model: Annotated[str, Field(max_length=80)] = "") -> dict:
         """Record an investigation result. proposed_action=restart opens a recovery request that a
         human administrator must approve; it does not restart anything."""
         ident = me()
@@ -170,8 +187,9 @@ def build_server(verifier: TokenVerifier, authorization_server: str, base_url: s
         if inv is None or inv["incident_id"] != incident_id:
             raise ToolError("investigation_not_found_for_incident")
         report = {"root_cause": root_cause, "evidence": evidence, "uncertainty": uncertainty,
-                  "proposed_action": proposed_action, "service": service, "rationale": rationale}
-        ok, reason = store.finish_investigation(investigation_id, ident.subject, report, [], error or None)
+                  "proposed_action": proposed_action, "service": service, "rationale": rationale, "model": model}
+        ok, reason = store.finish_investigation(investigation_id, ident.subject, report,
+                                                [c.model_dump() for c in tool_calls], error or None)
         if not ok:
             raise ToolError(reason)
         result = {"investigation": reason, "recovery_request_id": None}
