@@ -30,12 +30,16 @@
 - Token exchange is advertised and documented; delegation will be tested, not claimed, until verified.
 - Earlier: `langchain-mcp-adapters` dropped (needs mcp<2); thinking off for tool calls; TLS never disabled (CA file trusted).
 
+## Done 23 Dec (ahead of schedule)
+- Step 1 + 2 below: single store (`e9ee6aa`), MCP v1, API rework with PKCE backend-for-frontend, monitor, investigator and recovery agents (`1ca1bef`). 116 mocked tests.
+- Real model (mocked identity), 6/6: evidence-based restart proposals; bait ignored (see docs/test-results.md).
+
 ## Plan
-1. M2 rework: merge `backend/db.py` into `db/store.py` (migration with backup), append-only audit, new role/scope model, human-only API.
-2. M3/M4 (25-27 Dec): MCP server v1 (read tools, findings, approval-gated restart), monitor, investigator worker (bounded LangChain + Ollama), approval API, recovery worker, mocked tests for every refusal in section 7.
-3. ThunderID console batch (needs you), then real-token runs: claims, allowlists, token exchange test, end-to-end demo.
-4. M5 (28-31 Dec): React dashboard, one-command start.
-5. M6 (1-4 Jan): injection test, clean clone, docs, demo rehearsal. 5-6 Jan: fixes only.
+1. ~~M2 rework~~ done.
+2. ~~M3/M4 workflow without UI~~ done (mocked + real model); real ThunderID run pending step 3.
+3. **Waiting on you:** ThunderID console batch (in chat, 23 Dec), then `uv run python -m integration.identity_check`, then a dashboard sign-in for both humans, then the token-exchange test.
+4. M5 (28-31 Dec, can start now): React dashboard in `frontend/`, `scripts/start.ps1` one-command start, CI frontend job.
+5. M6 (1-4 Jan): e2e demo run with real ThunderID + Ollama, clean clone, docs, demo rehearsal. 5-6 Jan: fixes only.
 
 ## Next action
-Implement plan step 1.
+If the console batch is done: run `integration.identity_check`, fix anything it finds, record results. Otherwise: start M5 (scaffold `frontend/` with Vite React TS + Tailwind; pages per build instructions section 6).
