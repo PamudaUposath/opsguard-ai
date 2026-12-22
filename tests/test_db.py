@@ -243,3 +243,47 @@ def test_timeline_collects_incident_history(store):
     assert t["incident"]["id"] == iid and t["recovery_requests"][0]["id"] == rid
     assert t["audit"][0]["action"] == "recovery.approve"
     assert store.timeline(999) is None
+
+
+# ---- recovery from expiry and agent crashes ----
+def test_expired_approval_does_not_block_a_new_proposal(store):
+    iid, rid = approved(store, ttl=1)
+    time.sleep(1.1)
+    new, reason = store.propose_recovery(iid, None, "payments", "restart", "again", INVESTIGATOR, "m")
+    assert reason == "pending" and new != rid
+    assert store.get_request(rid)["status"] == "expired"
+    assert store.consume_approval(rid, RECOVERY, iid, "payments", "restart") == (False, "approval_expired")
+    assert [r["id"] for r in store.list_requests("expired")] == [rid]
+
+
+def test_live_approval_still_blocks_a_second_proposal(store):
+    iid, _ = approved(store)
+    assert store.propose_recovery(iid, None, "payments", "restart", "r", INVESTIGATOR, "m") == \
+        (None, "recovery_request_already_open")
+
+
+def test_abandoned_investigation_can_be_retried(store):
+    iid, _ = store.save_incident(incident())
+    inv, _ = store.queue_investigation(iid, "m")
+    store.claim_investigation(INVESTIGATOR)
+    assert store.queue_investigation(iid, DEV) == (None, "investigation_already_active")
+    with store._tx() as c:
+        c.execute("UPDATE investigations SET started_at = '2026-01-01T00:00:00.000+00:00' WHERE id = ?", (inv,))
+    assert store.queue_investigation(iid, DEV)[1] == "queued"
+    old = store.get_investigation(inv)
+    assert (old["status"], old["error"]) == ("failed", "abandoned_by_agent")
+
+
+def test_migrates_v1_requests_to_v2(tmp_path):
+    from db.store import SCHEMA_V1, _statements
+    path = tmp_path / "v1.db"
+    with sqlite3.connect(path) as c:
+        for stmt in _statements(SCHEMA_V0 + SCHEMA_V1):
+            c.execute(stmt)
+        c.execute("INSERT INTO incidents (service, severity, summary, signals, created_at) VALUES ('orders','high','s','[]','t')")
+        c.execute("INSERT INTO recovery_requests (incident_id, service, action, rationale, proposed_by, requested_by,"
+                  " status, created_at) VALUES (1,'orders','restart','r','a','b','pending','t')")
+        c.execute("PRAGMA user_version = 1")
+    s = Store(path)
+    assert (s.get_request(1)["service"], s.get_request(1)["status"]) == ("orders", "pending")
+    assert len(list((tmp_path / "backups").glob("v1-v1-*.db"))) == 1

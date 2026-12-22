@@ -20,9 +20,10 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 ACTIONS = ("restart",)  # the only recovery action that exists; nothing can delete data
 DEFAULT_APPROVAL_TTL = 300  # seconds an approval stays usable
+STALE_INVESTIGATION = 600  # seconds after which a 'running' investigation counts as abandoned
 
 # v0 = the M1 store (incidents only). v1 adds everything below.
 SCHEMA_V0 = """
@@ -117,6 +118,19 @@ CREATE TRIGGER audit_no_delete BEFORE DELETE ON audit_events
     BEGIN SELECT RAISE(ABORT, 'audit log is append-only'); END;
 """
 
+# v2: 'expired' becomes a stored status, so an unused, expired approval no longer blocks a new
+# proposal through one_open_request. SQLite cannot alter a CHECK, so the table is rebuilt.
+_V1_TABLE = SCHEMA_V1[SCHEMA_V1.index("CREATE TABLE recovery_requests"):SCHEMA_V1.index("CREATE UNIQUE INDEX one_open_request")]
+SCHEMA_V2 = (
+    _V1_TABLE.replace("recovery_requests", "recovery_requests_v2", 1).replace("'consumed')", "'consumed', 'expired')")
+    + """
+INSERT INTO recovery_requests_v2 SELECT * FROM recovery_requests;
+DROP TABLE recovery_requests;
+ALTER TABLE recovery_requests_v2 RENAME TO recovery_requests;
+CREATE UNIQUE INDEX one_open_request ON recovery_requests(incident_id)
+    WHERE status IN ('pending', 'approved');
+""")
+
 
 def db_path() -> Path:
     load_dotenv(ROOT / ".env")
@@ -187,7 +201,8 @@ class Store:
         if has_data:
             self._backup(f"v{version}")
         with self._tx() as c:  # whole migration in one transaction (executescript would commit early)
-            for stmt in _statements(SCHEMA_V0 + SCHEMA_V1):
+            script = (SCHEMA_V0 + SCHEMA_V1 if version < 1 else "") + SCHEMA_V2
+            for stmt in _statements(script):
                 c.execute(stmt)
             c.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
@@ -251,12 +266,21 @@ class Store:
                 return None, "incident_not_found"
             if inc["status"] != "open":
                 return None, "incident_not_open"
+            self._fail_abandoned(c)
             if c.execute("SELECT 1 FROM investigations WHERE incident_id = ? AND status IN ('queued', 'running')",
                          (incident_id,)).fetchone():
                 return None, "investigation_already_active"
             cur = c.execute("INSERT INTO investigations (incident_id, status, requested_by, created_at)"
                             " VALUES (?, 'queued', ?, ?)", (incident_id, requested_by, iso(now())))
             return cur.lastrowid, "queued"
+
+    @staticmethod
+    def _fail_abandoned(c: sqlite3.Connection) -> None:
+        """An agent that died mid-run must not block its incident for ever."""
+        t = now()
+        c.execute("UPDATE investigations SET status = 'failed', error = 'abandoned_by_agent', finished_at = ?"
+                  " WHERE status = 'running' AND started_at < ?",
+                  (iso(t), iso(t - timedelta(seconds=STALE_INVESTIGATION))))
 
     def claim_investigation(self, agent: str) -> dict | None:
         """Atomically take the oldest queued investigation whose incident is still open."""
@@ -313,6 +337,8 @@ class Store:
                 return None, "service_does_not_match_incident"
             if action not in ACTIONS:
                 return None, "action_not_allowed"
+            c.execute("UPDATE recovery_requests SET status = 'expired' WHERE incident_id = ? AND status = 'approved'"
+                      " AND expires_at <= ?", (incident_id, iso(now())))
             if c.execute("SELECT 1 FROM recovery_requests WHERE incident_id = ? AND status IN ('pending', 'approved')",
                          (incident_id,)).fetchone():
                 return None, "recovery_request_already_open"
@@ -372,7 +398,7 @@ class Store:
             return False, "approval_rejected"
         if r["status"] == "pending":
             return False, "approval_not_granted"
-        if r["expires_at"] <= t:
+        if r["status"] == "expired" or r["expires_at"] <= t:
             return False, "approval_expired"
         if executor in {r["decided_by"], r["proposed_by"], r["requested_by"]}:
             return False, "executor_is_approver_or_proposer"
@@ -398,7 +424,7 @@ class Store:
         if status == "approved":
             where.append("status = 'approved' AND expires_at > ?"); params.append(t)
         elif status == "expired":
-            where.append("status = 'approved' AND expires_at <= ?"); params.append(t)
+            where.append("(status = 'expired' OR (status = 'approved' AND expires_at <= ?))"); params.append(t)
         elif status:
             where.append("status = ?"); params.append(status)
         if incident_id is not None:
