@@ -3,6 +3,7 @@
 import sqlite3
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -287,3 +288,36 @@ def test_migrates_v1_requests_to_v2(tmp_path):
     s = Store(path)
     assert (s.get_request(1)["service"], s.get_request(1)["status"]) == ("orders", "pending")
     assert len(list((tmp_path / "backups").glob("v1-v1-*.db"))) == 1
+
+
+# ---- resolving an incident closes the work that depended on it ----
+def test_resolving_closes_pending_request_and_queued_investigation(store):
+    iid, rid = proposed(store)
+    inv, _ = store.queue_investigation(iid, DEV)
+    assert store.resolve_incident(iid, "signals cleared")
+    assert store.list_requests("pending") == [] and store.get_request(rid)["status"] == "expired"
+    assert store.consume_approval(rid, RECOVERY, iid, "payments", "restart") == (False, "incident_not_open")
+    v = store.get_investigation(inv)
+    assert (v["status"], v["error"]) == ("failed", "incident_resolved") and v["finished_at"]
+
+
+def test_agent_poll_releases_abandoned_investigation(store):
+    """The dashboard hides 'Investigate again' while one is running, so polling must release it."""
+    iid, _ = store.save_incident(incident())
+    inv, _ = store.queue_investigation(iid, DEV)
+    store.claim_investigation("agent-1")
+    with store._tx() as c:
+        c.execute("UPDATE investigations SET started_at = '2020-01-01T00:00:00.000+00:00' WHERE id = ?", (inv,))
+    assert store.claim_investigation("agent-1") is None
+    assert store.get_investigation(inv)["error"] == "abandoned_by_agent"
+
+
+def test_simultaneous_first_start_migrates_once(tmp_path):
+    for i in range(5):
+        path, barrier = tmp_path / f"{i}.db", threading.Barrier(6)
+
+        def start(_, path=path, barrier=barrier):
+            barrier.wait()
+            return Store(path).list_incidents()
+        with ThreadPoolExecutor(6) as ex:
+            assert list(ex.map(start, range(6))) == [[]] * 6

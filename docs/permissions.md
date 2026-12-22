@@ -76,11 +76,12 @@ A tool missing from `TOOL_POLICY` is denied (`tool_not_in_policy`). `list_tools`
 - A request is bound to one incident, service and action. The approver sends all three; any difference is refused (`request_mismatch`).
 - The approver must not be the proposer, the requester (who queued the investigation) or an agent (`self_approval`).
 - Approval expires after `APPROVAL_TTL_SECONDS` (default 300) and works once. `execute_restart` consumes it with a single conditional `UPDATE ... RETURNING` (atomic across processes): `approval_already_used`, `approval_expired`, `approval_rejected`, `approval_not_granted`, `approval_mismatch`, `executor_is_approver_or_proposer`, `incident_not_open`.
+- Resolving an incident closes its undecided or unused requests (shown as expired) and its queued investigations.
 - Eight simultaneous attempts produce exactly one restart (`test_concurrent_consumption_yields_exactly_one_success`).
 
 ## Audit
 
-Append-only table (SQLite triggers refuse `UPDATE` and `DELETE`). Each row: time, correlation ID, actor, identity type, action, target, incident, allow/deny, reason. Never tokens. Every denial is recorded. Allowed **reads** that the dashboard polls (service list, metrics, incidents, approvals, `me`) are not recorded, so the log stays readable; every allowed state change and every MCP tool call is.
+Append-only table (SQLite triggers refuse `UPDATE` and `DELETE`). Each row: time, correlation ID, actor, identity type, action, target, incident, allow/deny, reason. Never tokens. Every denial is recorded. Allowed **reads** that the dashboard polls (service list, metrics, incidents, approvals, `me`) are not recorded, so the log stays readable; every allowed state change is, and so is every MCP tool call except an idle agent's poll that finds no work (`claim_investigation`, `list_approved_recoveries`).
 
 ## Delegation (user-to-agent)
 

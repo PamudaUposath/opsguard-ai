@@ -4,12 +4,14 @@ Mocked identity (local RSA key), in-process services, temporary SQLite. Every re
 the exact status and reason, next to an allowed case.
 """
 
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 from fastapi.testclient import TestClient
 
 from backend.app import MALICIOUS_LOG, create_app
 from backend.auth import ROLE_MATRIX
-from backend.session import COOKIE
+from backend.session import COOKIE, OidcSettings
 from db.store import Store
 from services.monitor import scan
 from tests.conftest import ALLOW, API_AUD, MCP_AUD
@@ -254,3 +256,45 @@ def test_callback_rejects_unknown_state(env):
 
 def test_login_not_configured_without_oidc(env):
     assert env["http"].get("/api/auth/login", follow_redirects=False).status_code == 503
+
+
+def test_out_of_range_ids_are_refused_not_a_server_error(env):
+    http = TestClient(env["app"], raise_server_exceptions=False)
+    big = 2**70
+    assert http.get(f"/api/incidents/{big}", headers=admin(env)).status_code == 422
+    assert http.get(f"/api/audit?incident_id={big}", headers=admin(env)).status_code == 422
+    assert http.post(f"/api/approvals/{big}/decision", headers=admin(env), json=body(1)).status_code == 422
+    assert http.post(f"/api/incidents/{big}/investigate", headers=admin(env)).status_code == 422
+    assert http.post("/api/approvals/1/decision", headers=admin(env), json=body(big)).status_code == 422
+
+
+# ---- sign-in is bound to the browser that started it (login CSRF) ----
+def signin_client(env, monkeypatch):
+    oidc = OidcSettings("https://idp.test", "dashboard-client", "http://testserver/api/auth/callback", API_AUD, [], None)
+    app = create_app(env["t"].verifier(API_AUD), env["store"], env["gw"], ALLOW, oidc)
+
+    async def exchange(*_):
+        return {"access_token": env["t"].human(ADMIN, ROLE_MATRIX["administrator"]), "expires_in": 3600}
+    monkeypatch.setattr(app.state.sessions, "exchange", exchange)
+    return app
+
+
+def begin_signin(client):
+    r = client.get("/api/auth/login", follow_redirects=False)
+    return parse_qs(urlsplit(r.headers["location"]).query)["state"][0]
+
+
+def test_signin_completes_in_the_browser_that_started_it(env, monkeypatch):
+    browser = TestClient(signin_client(env, monkeypatch))
+    state = begin_signin(browser)
+    r = browser.get(f"/api/auth/callback?state={state}&code=x", follow_redirects=False)
+    assert r.headers["location"] == "/" and browser.get("/api/me").json()["subject"] == ADMIN
+
+
+def test_callback_link_from_another_browser_is_refused(env, monkeypatch):
+    app = signin_client(env, monkeypatch)
+    state = begin_signin(TestClient(app))
+    victim = TestClient(app)
+    r = victim.get(f"/api/auth/callback?state={state}&code=x", follow_redirects=False)
+    assert r.headers["location"] == "/signin?error=invalid_state"
+    assert victim.get("/api/me").status_code == 401

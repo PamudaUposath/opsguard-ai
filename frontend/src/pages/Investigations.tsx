@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import { usePoll, type Investigation } from '../api'
 import { Fields, Load, Page, Panel, Status, when, Who } from '../ui'
 
-const FAIL: Record<string, string> = { time_limit: 'The model ran out of time.', iteration_limit: 'The model reached its step limit without an answer.', unparseable_answer: 'The model’s answer could not be read.', abandoned_by_agent: 'The agent stopped before it finished.' }
+const FAIL: Record<string, string> = { time_limit: 'The model ran out of time.', iteration_limit: 'The model reached its step limit without an answer.', unparseable_answer: 'The model’s answer could not be read.', abandoned_by_agent: 'The agent stopped before it finished.', incident_resolved: 'The incident was resolved before the investigation started.', 'submit_refused:ToolError': 'The server refused the agent’s result.' }
 
 export function Report({ v }: { v: Investigation }) {
   const r = v.report
