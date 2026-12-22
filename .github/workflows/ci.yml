@@ -30,4 +30,17 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv sync --locked
       - run: uv run pytest -q
-  # Real ThunderID/Ollama integration checks (poc/*.py) run locally only and are reported in PROGRESS.md.
+
+  frontend:
+    name: Dashboard type check and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+        working-directory: frontend
+      - run: npm run build
+        working-directory: frontend
+  # Real ThunderID/Ollama integration checks (poc/, integration/) run locally only and are reported in docs/test-results.md.

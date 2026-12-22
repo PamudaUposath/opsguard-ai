@@ -8,22 +8,31 @@ Built for the ThunderID Community Day Colombo 2026 Grand Prize Challenge by Pamu
 
 ## Status
 
-**Early development (milestone M0: environment and identity feasibility).** No features are working yet. See [PROGRESS.md](PROGRESS.md) for verified results.
+The workflow and dashboard are built and pass their tests with a mocked identity provider. The full run with real ThunderID identities is **not verified yet**. See [docs/test-results.md](docs/test-results.md). All services and failures are simulated, and this is not production software.
 
-## Planned stack
+## How it works
 
-ThunderID · FastMCP · LangChain + `langchain-ollama` · Ollama (local) · FastAPI · SQLite · React + TypeScript + Vite + Tailwind · Docker Compose
+1. A monitor detects a failure in a simulated service and opens an incident.
+2. The investigator agent gathers evidence with read-only tools and proposes a restart. It cannot run one.
+3. An administrator approves or rejects. An approval covers one incident, service and action, expires, and works once.
+4. The recovery agent, a separate identity, uses the approval and checks the service is healthy.
+5. Every decision, including refusals, goes to an append-only audit log.
+
+Who may do what: [docs/permissions.md](docs/permissions.md).
+
+## Stack
+
+ThunderID, FastMCP, LangChain with a local Ollama model, FastAPI, SQLite, React, TypeScript, Vite, Tailwind CSS.
 
 ## Quick start
 
-Setup instructions will be added once milestone M0 is verified. To check your environment:
+First-time setup is in [docs/setup.md](docs/setup.md). After that:
 
-```bash
-bash scripts/check_env.sh          # Linux / macOS / Git Bash
-```
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\check_env.ps1   # Windows
+uv run python opsguard.py
 ```
+
+Then open http://localhost:8001.
 
 ## Contributing and security
 

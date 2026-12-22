@@ -84,4 +84,4 @@ Append-only table (SQLite triggers refuse `UPDATE` and `DELETE`). Each row: time
 
 ## Delegation (user-to-agent)
 
-ThunderID advertises and documents RFC 8693 token exchange (`act` claim, scopes intersected). OpsGuard does **not** use delegation: agents act under their own identities and humans approve through the API. Tokens carrying `act` are refused on both surfaces. Whether ThunderID 1.1.1 intersects scopes as documented: **not verified yet** (`integration/identity_check.py --delegation`).
+ThunderID advertises and documents RFC 8693 token exchange (`act` claim, scopes intersected). OpsGuard does **not** use delegation: agents act under their own identities and humans approve through the API. Tokens carrying `act` are refused on both surfaces. Whether ThunderID 1.1.1 intersects scopes as documented: **not verified**, and no OpsGuard feature depends on it.
