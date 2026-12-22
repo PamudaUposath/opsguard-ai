@@ -36,9 +36,9 @@ def build():
                            algorithm=os.getenv("THUNDERID_JWT_ALG", "RS256"),
                            http_client=httpx2.AsyncClient(verify=ca, timeout=10))
     allow = Allowlist.from_env()
-    if not allow.dashboard_clients:
-        raise KeyError("DASHBOARD_CLIENT_ID")
-    oidc = OidcSettings(issuer=base, client_id=sorted(allow.dashboard_clients)[0],
+    # Without a dashboard client the allowlist is empty: every protected request is refused and
+    # the sign-in page explains what is missing. There is no fallback sign-in.
+    oidc = None if not allow.dashboard_clients else OidcSettings(issuer=base, client_id=sorted(allow.dashboard_clients)[0],
                         redirect_uri=f"http://localhost:{API_PORT}/api/auth/callback",
                         resource=audience, scopes=API_SCOPES, ca_file=ca)
     store = Store()
