@@ -1,7 +1,7 @@
 # OpsGuard AI | Progress
 
 **Milestone:** M0 (environment and identity feasibility): COMPLETE 2026-12-16 (8/8 checks passed).
-**Current:** M1 in progress (batches 1-2 built; verified in Claude sandbox only, user laptop run pending)
+**Current:** M1 COMPLETE 2026-12-16 (laptop: 24 pytest pass; services.smoke 7/7 in http500, latency, pressure). M2 in progress: batch 1 built (sandbox only).
 **Last updated:** 2026-12-11
 
 ## Verified environment (user laptop, 2026-12-11)
@@ -17,8 +17,12 @@
 - ThunderID facts: issuer `https://localhost:8090`, token `/oauth2/token`, JWKS `/oauth2/jwks`; scope handles `services-read`, `services-restart`
 
 ## M1 status
-- Built (sandbox: 24 pytest pass; real-HTTP smoke 7/7 in http500, latency, pressure): services/app.py, run_all.py, detector.py, smoke.py, tests/test_services.py, tests/test_detector.py. Ports 9001-9003, localhost only; control endpoints need SERVICES_CONTROL_TOKEN.
-- Pending: laptop verification (pytest, run_all, `services.smoke`), then commit and mark M1 complete.
+COMPLETE. Services (ports 9001-9003, localhost), detector, smoke script verified on laptop 2026-12-16.
+
+## M2 status
+- Built (sandbox: 41 pytest pass, mocked identity): backend/db.py (SQLite incidents + audit_events), backend/auth.py (token verify, scope guard, audit of allow and deny, correlation IDs), backend/app.py (/api/me, services, metrics, logs, incidents, scan, audit), backend/run.py, tests/test_backend.py.
+- Scopes (hyphen handles): services-read, metrics-read, logs-read, incidents-read, recovery-request, recovery-approve, audit-read. Roles: viewer, developer, admin (see ROLE_MATRIX). services-restart stays on the MCP server for the recovery executor only.
+- Pending: laptop pytest; ThunderID setup (OpsGuard API resource server, roles, 3 test users); real-token permission check.
 
 ## Known limits (not yet verified)
 - Delegated user-to-agent token exchange not tested; do not claim it. M3 decides: verify support or use separate identities plus server-side user checks.
@@ -54,4 +58,4 @@ pyproject.toml, uv.lock, .python-version, .env.example, .gitignore, infra/thunde
 Resolved: TLS trust (empty CA path in .env); ThunderID data was lost, OpsGuard MCP server/roles recreated (`invalid_target`).
 
 ## Next action
-Run on laptop: `uv run pytest -q` (24), `services.run_all`, `services.smoke` (7/7). Then commit and start M2.
+Laptop: `uv run pytest -q` (expect 41). Then ThunderID setup for OpsGuard API, real-token permission check.
