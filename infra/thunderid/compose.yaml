@@ -1,6 +1,15 @@
 # ThunderID local quick-start, adapted from the official v1.1.1 file:
 # https://github.com/thunder-id/thunderid/blob/v1.1.1/install/quick-start/docker-compose.yml
-# Change: image tag pinned via THUNDERID_TAG instead of `latest`.
+# Changes (see PROGRESS.md, verified 2026-12-23 on throwaway volumes):
+# - Image tag pinned via THUNDERID_TAG instead of `latest`.
+# - Port bound to 127.0.0.1 only.
+# - Data safety: upstream db-init ran `cp` on EVERY `up`, overwriting the identity database
+#   (apps, users, roles), and setup.sh re-ran and regenerated the admin password each time.
+#   Now db-init never overwrites: it copies only into an empty volume, and flags the database
+#   for setup only while it is still the image's unconfigured copy. setup runs only when that
+#   flag exists and clears it on success.
+# - db-init runs as root (no network) for the copy + chown: a volume created outside Compose
+#   is root-owned and the image user (10001) cannot write to it.
 name: opsguard-thunderid
 
 x-image: &image ghcr.io/thunder-id/thunderid:${THUNDERID_TAG:-1.1.1}
@@ -8,14 +17,44 @@ x-image: &image ghcr.io/thunder-id/thunderid:${THUNDERID_TAG:-1.1.1}
 services:
   thunderid-db-init:
     image: *image
-    command: sh -c "cp -r /opt/thunderid/database/* /data/"
+    user: "0:0"
+    network_mode: none
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ -z "$$(ls -A /data)" ]; then
+          cp -r /opt/thunderid/database/. /data/
+          echo "db-init: empty volume filled from image"
+        fi
+        # Docker copy-up usually fills a new volume before this runs, so "empty" is not a
+        # reliable signal. A database that still needs setup is byte-identical to the image's.
+        if cmp -s /data/configdb.db /opt/thunderid/database/configdb.db; then
+          touch /data/.opsguard-needs-setup
+          chown -R 10001:10001 /data
+          echo "db-init: unconfigured database, first-time setup will run"
+        elif [ -f /data/.opsguard-needs-setup ]; then
+          echo "db-init: previous setup did not finish, it will run again"
+        else
+          echo "db-init: configured database found, left unchanged"
+        fi
     volumes:
       - thunderid-db:/data
     restart: "no"
 
   thunderid-setup:
     image: *image
-    command: ./setup.sh
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ -f /opt/thunderid/database/.opsguard-needs-setup ]; then
+          ./setup.sh
+          rm -f /opt/thunderid/database/.opsguard-needs-setup
+          echo "setup: first-time setup complete (admin password shown above, once)"
+        else
+          echo "setup: already set up, skipped"
+        fi
     volumes:
       - thunderid-db:/opt/thunderid/database
       - thunderid-certs:/opt/thunderid/config/certs
