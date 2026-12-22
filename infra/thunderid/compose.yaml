@@ -28,8 +28,11 @@ services:
           echo "db-init: empty volume filled from image"
         fi
         # Docker copy-up usually fills a new volume before this runs, so "empty" is not a
-        # reliable signal. A database that still needs setup is byte-identical to the image's.
-        if cmp -s /data/configdb.db /opt/thunderid/database/configdb.db; then
+        # reliable signal. A database that still needs setup is byte-identical to the image's AND
+        # has no write-ahead log: SQLite keeps recent changes in -wal, so a configured database
+        # can still have an unchanged main file.
+        if [ ! -s /data/configdb.db-wal ] &&
+           cmp -s /data/configdb.db /opt/thunderid/database/configdb.db; then
           touch /data/.opsguard-needs-setup
           chown -R 10001:10001 /data
           echo "db-init: unconfigured database, first-time setup will run"
