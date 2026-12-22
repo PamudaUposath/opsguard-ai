@@ -1,31 +1,30 @@
-"""Database check: connect, write, read back and resolve. Run: uv run python -m db.check
-
-Uses a temporary database next to the real one, so no test rows reach your data.
+"""Database check: open the real store (migrating it if needed, with a backup), then write,
+read back and resolve in a temporary copy so no test rows reach your data.
+Run: uv run python -m db.check
 """
 
 import sys
 
-from db.store import connect, db_path, list_incidents, resolve_incident, save_incident
+from db.store import SCHEMA_VERSION, Store, db_path
 from services.detector import build_incident
 
 
 def main() -> int:
-    real = db_path()
-    with connect() as conn:
-        count = conn.execute("SELECT COUNT(*) FROM incidents").fetchone()[0]
-    print(f"[PASS] 1 connected: {real} ({count} incidents stored)")
-
-    tmp = real.with_name("opsguard-check.db")
-    tmp.unlink(missing_ok=True)
+    real = Store()
+    print(f"[PASS] 1 connected: {real.path} (schema v{SCHEMA_VERSION}, {len(real.list_incidents(limit=10000))} incidents)")
+    tmp = db_path().with_name("opsguard-check.db")
+    for p in (tmp, tmp.with_suffix(".db-wal"), tmp.with_suffix(".db-shm")):
+        p.unlink(missing_ok=True)
     try:
+        s = Store(tmp)
         signals = [{"signal": "health_unhealthy", "value": "unhealthy", "threshold": "healthy"}]
-        new_id = save_incident(build_incident("payments", signals), tmp)
-        saved = list_incidents(path=tmp)
-        checks = [("2 incident saved and read back", len(saved) == 1 and saved[0]["signals"] == signals),
-                  ("3 incident resolved", resolve_incident(new_id, tmp)
-                   and list_incidents(path=tmp)[0]["status"] == "resolved")]
+        new_id, _ = s.save_incident(build_incident("payments", signals))
+        checks = [("2 incident saved and read back", s.list_incidents()[0]["signals"] == signals),
+                  ("3 incident resolved", s.resolve_incident(new_id, "check")
+                   and s.list_incidents()[0]["status"] == "resolved")]
     finally:
-        tmp.unlink(missing_ok=True)
+        for p in (tmp, tmp.with_suffix(".db-wal"), tmp.with_suffix(".db-shm")):
+            p.unlink(missing_ok=True)
     for name, ok in checks:
         print(f"[{'PASS' if ok else 'FAIL'}] {name}")
     ok = all(c[1] for c in checks)
