@@ -17,7 +17,7 @@
 | M0 identity feasibility | Done 16 Dec, **must re-verify** | 8/8 checks passed 16 Dec. ThunderID data wiped 22 Dec (see below): agent token now `invalid_client` |
 | M1 services, detector, smoke | Done | `services.smoke` 7/7 in http500, latency, pressure (23 Dec) |
 | M2 API auth, roles, persistence | Partly | API + audit built and mock-tested; two SQLite layers (`backend/db.py`, `db/store.py`); role model predates the 4-identity split; never run with real tokens |
-| M3 investigator agent | Missing | only the M0 PoC (`poc/agent_mcp_check.py`) |
+| M3 investigator agent | Missing | only the M0 PoC (`poc/`, removed 28 Dec, still in Git history) |
 | M4 approval, recovery, audit | Missing | |
 | M5 dashboard, compose, CI | Missing | CI runs mocked pytest only |
 | M6 security, docs, clean clone | Missing | |

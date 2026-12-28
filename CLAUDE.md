@@ -32,7 +32,7 @@ Status, plan and next action live in `PROGRESS.md`. Permission matrix: `docs/per
 ## How to work
 
 - One milestone at a time: implement, test, full suite (`uv run pytest -q`), fix, update PROGRESS.md, commit locally (Conventional Commits, stage files by name). Never push.
-- Mocked tests (CI) stay separate from real ThunderID/Ollama checks (`poc/`, `integration/`, run on the laptop).
+- Mocked tests (CI) stay separate from real ThunderID/Ollama checks (`integration/`, run on the laptop).
 - Never delete, skip or weaken a test to pass. Requirement-driven test changes are named in the commit message.
 - Label every result: mocked, verified on this laptop, or not verified.
 - Check installed versions and official docs instead of guessing APIs. Keep dependencies few.

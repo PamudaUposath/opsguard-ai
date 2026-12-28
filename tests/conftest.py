@@ -1,7 +1,7 @@
 """Shared fixtures for mocked tests: a local RSA key stands in for ThunderID (no network).
 
 These prove OpsGuard's own enforcement logic only. Real ThunderID tokens are exercised by
-integration/ and poc/ scripts on the laptop.
+integration/ scripts on the laptop.
 """
 
 import socket

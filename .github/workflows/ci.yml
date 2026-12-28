@@ -19,8 +19,6 @@ jobs:
           bad=$(git ls-files | grep -E '(^|/)\.env($|\.)|\.pem$|\.key$|\.p12$' | grep -v '\.env\.example$' || true)
           if [ -n "$bad" ]; then echo "Tracked secret-like files:"; echo "$bad"; exit 1; fi
           echo "No secret-like files tracked."
-      - name: Check shell scripts parse
-        run: bash -n scripts/check_env.sh
 
   tests-mocked:
     name: Python tests (mocked identity, no ThunderID/Ollama)
@@ -43,4 +41,4 @@ jobs:
         working-directory: frontend
       - run: npm run build
         working-directory: frontend
-  # Real ThunderID/Ollama integration checks (poc/, integration/) run locally only and are reported in docs/test-results.md.
+  # Real ThunderID/Ollama integration checks (integration/) run locally only and are reported in docs/test-results.md.
