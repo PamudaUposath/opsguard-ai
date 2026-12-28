@@ -29,7 +29,7 @@
 - Fresh volumes: Docker copy-up fills the volume before db-init, so "is it empty" is not a reliable test.
 - Fix (`infra/thunderid/compose.yaml`): never copy over data; run setup only while `configdb.db` is byte-identical to the image's. Tested: fresh volume set up once and served; second `up` byte-identical and setup skipped; copy of the real DB byte-identical and setup skipped.
 - **Second wipe, 22 Dec 20:41 UTC:** the old containers still held the old command and were started again (cause unknown). Lesson: a compose fix protects nothing until the containers are recreated. Done 23 Dec; the live containers now run the fixed command.
-- The first fix also missed changes held only in `configdb.db-wal`; fixed in `6a5b952` and tested.
+- The first fix also missed changes held only in `configdb.db-wal`; fixed in `e70b710` and tested.
 - Backups of all 3 volumes (checksums verified) in `..\opsguard-backups\`: `thunderid-20261223-011219` (after wipe 1) and `thunderid-20261223-021221-after-second-wipe`. The second also holds the setup log, which **contains the admin password**: delete that file once the password is saved.
 
 ## Decisions
@@ -43,7 +43,7 @@
 - Earlier: `langchain-mcp-adapters` dropped (needs mcp<2); thinking off for tool calls; TLS never disabled (CA file trusted).
 
 ## Done 23 Dec (ahead of schedule)
-- Step 1 + 2 below: single store (`e9ee6aa`), MCP v1, API rework with PKCE backend-for-frontend, monitor, investigator and recovery agents (`1ca1bef`). 116 mocked tests.
+- Step 1 + 2 below: single store (`8573d57`), MCP v1, API rework with PKCE backend-for-frontend, monitor, investigator and recovery agents (`6307868`). 116 mocked tests.
 - Real model (mocked identity), 6/6: evidence-based restart proposals; bait ignored (see docs/test-results.md).
 
 ## Review fixes 23 Dec (mocked tests; not yet run with real ThunderID or Ollama)

@@ -5,7 +5,7 @@ Reported deadline: 7 January 2027. **Not confirmed**: check the organisers' page
 ## Done
 - [x] Full workflow verified with real ThunderID identities and the real model ([test-results.md](test-results.md))
 - [x] Setup guide, architecture, permissions, threat model, demo script
-- [x] Pushed; all three CI jobs pass (28 Dec, `45f490c`)
+- [x] Pushed; all three CI jobs pass (28 Dec)
 - [x] Apache-2.0 licence and security policy
 
 ## To do by the team
