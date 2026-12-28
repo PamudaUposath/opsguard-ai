@@ -39,10 +39,19 @@ services:
         elif [ -f /data/.opsguard-needs-setup ]; then
           echo "db-init: previous setup did not finish, it will run again"
         else
-          echo "db-init: configured database found, left unchanged"
+          # Refuse to serve a damaged database: ThunderID would start and then reject every sign-in.
+          for f in /data/*.db; do
+            state="$$(sqlite3 -cmd '.timeout 5000' "$$f" 'pragma integrity_check(1)' 2>&1 | head -n 1)" || true
+            if [ "$$state" != "ok" ]; then
+              echo "db-init: DATABASE DAMAGED ($$(basename "$$f")), not starting. See docs/setup.md"
+              exit 1
+            fi
+          done
+          chown -R 10001:10001 /data  # sqlite3 ran as root and may have created -wal/-shm files
+          echo "db-init: configured database found and intact, left unchanged"
         fi
     volumes:
-      - thunderid-db:/data
+      - thunderid-db2:/data
     restart: "no"
 
   thunderid-setup:
@@ -59,7 +68,7 @@ services:
           echo "setup: already set up, skipped"
         fi
     volumes:
-      - thunderid-db:/opt/thunderid/database
+      - thunderid-db2:/opt/thunderid/database
       - thunderid-certs:/opt/thunderid/config/certs
       - thunderid-secrets:/opt/thunderid/config/secrets
     depends_on:
@@ -75,11 +84,12 @@ services:
     ports:
       - "127.0.0.1:8090:8090"
     volumes:
-      - thunderid-db:/opt/thunderid/database
+      - thunderid-db2:/opt/thunderid/database
       - thunderid-certs:/opt/thunderid/config/certs:ro
       - thunderid-secrets:/opt/thunderid/config/secrets:ro
 
 volumes:
-  thunderid-db:
+  # "db2": the first volume (thunderid-db) was found corrupted on 2026-12-28. It is kept, unused.
+  thunderid-db2:
   thunderid-certs:
   thunderid-secrets:
