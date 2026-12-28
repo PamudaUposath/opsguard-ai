@@ -10,6 +10,7 @@ import asyncio
 import getpass
 import html
 import os
+import socket
 import sys
 import tempfile
 import time
@@ -42,6 +43,11 @@ async def verified(route) -> None:
 
 async def main(shots: Path) -> int:
     load_dotenv()
+    with socket.socket() as s:
+        s.settimeout(2)
+        if s.connect_ex(("127.0.0.1", 8001)):
+            print("RESULT: NOT RUN (OpsGuard is not running. In another terminal: uv run python opsguard.py)")
+            return 2
     shots.mkdir(parents=True, exist_ok=True)
     passwords = {u: os.getenv(f"{u.replace('-', '_').upper()}_PASSWORD") or getpass.getpass(f"{u} password: ")
                  for u in ("ops-admin", "ops-dev")}

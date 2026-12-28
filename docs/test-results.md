@@ -4,13 +4,15 @@ Actual results only, newest first. Labels: **mocked** (local RSA key instead of 
 
 ## 2026-12-28
 
-ThunderID here is a separate throwaway instance of the same version, made with the project's own `compose.yaml` and `scripts/setup_identities.py`. The project's main instance was set up fresh the same day; its identities are **not verified** until its owner runs the setup script.
+Unless a row says "main instance", ThunderID here is a separate throwaway instance of the same version, made with the project's own `compose.yaml` and `scripts/setup_identities.py`.
 
 | Check | Label | Result |
 |---|---|---|
 | All test files | mocked | 146 passed |
 | `integration.full_demo_check`: both humans sign in through ThunderID in Edge, failure injected, real model investigates, administrator approves, recovery agent restarts | laptop, real ThunderID, real model, real browser | **11/11 PASS**; proposal 10 s after the incident |
 | `integration.identity_check` | laptop, real ThunderID tokens | **19/19 PASS** |
+| `integration.identity_check` on the main instance, after its owner ran `scripts.setup_identities` | laptop, real ThunderID tokens | **19/19 PASS** |
+| `integration.full_demo_check` on the main instance | not verified | first try: OpsGuard was not running |
 | `integration.ui_check` | laptop, real browser, mocked identity, scripted model | 11/11 PASS |
 | `opsguard.py` starts the services, API, MCP server and both agents together | laptop | PASS |
 | `scripts.setup_identities`: first run, second run, wrong password | laptop, real ThunderID | creates 11 items / keeps all 11 / refused |
