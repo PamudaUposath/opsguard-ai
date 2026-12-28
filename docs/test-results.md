@@ -15,6 +15,7 @@ ThunderID here is a separate throwaway instance of the same version, made with t
 | `opsguard.py` starts the services, API, MCP server and both agents together | laptop | PASS |
 | `scripts.setup_identities`: first run, second run, wrong password | laptop, real ThunderID | creates 11 items / keeps all 11 / refused |
 | ThunderID stopped, removed and started again | laptop | all 11 items kept, setup skipped |
+| GitHub Actions on `45f490c`: hygiene, Python tests, dashboard build | mocked, CI | 3/3 jobs passed |
 | Clean clone: `uv sync --locked`, `npm ci`, dashboard build, all tests, start without `.env` | laptop | PASS: 146 passed, clear message when `.env` is missing |
 | Main ThunderID instance: set up on a new volume, then a second `up` | laptop | set up once; database intact and unchanged |
 | Damage check in `db-init`, on a copy of the damaged database | laptop | refuses to start |

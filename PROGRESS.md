@@ -61,10 +61,10 @@ Each was reproduced by a failing test first:
 1. ~~M2 rework~~ done.
 2. ~~M3/M4 workflow without UI~~ done (mocked + real model); real ThunderID run pending step 3.
 3. **Waiting on you:** `scripts.setup_identities` on the main instance (replaces the console batch), then both checks. The token-exchange test is dropped: OpsGuard does not use it.
-4. ~~M5: dashboard in `frontend/`, start command `opsguard.py`, CI frontend job~~ built; CI job has not run yet (nothing pushed).
+4. ~~M5: dashboard in `frontend/`, start command `opsguard.py`, CI frontend job~~ done; all three CI jobs passed on 28 Dec.
 5. M6 (1-4 Jan): ~~e2e demo run with real ThunderID + Ollama, docs~~ done 28 Dec; demo rehearsal open. 5-6 Jan: fixes only.
 
 ## Next action
 1. User: save the new `admin` password (`docker logs opsguard-thunderid-thunderid-setup-1`), then run `uv run python -m scripts.setup_identities`.
 2. Then on the main instance: `uv run python opsguard.py`, `integration.identity_check`, `integration.full_demo_check`. Record results.
-3. User: push so CI runs, rehearse `docs/demo-script.md`, review `docs/blog-post.md`, work through `docs/submission-checklist.md`.
+3. User: rehearse `docs/demo-script.md`, review `docs/blog-post.md`, work through `docs/submission-checklist.md`.
