@@ -2,6 +2,26 @@
 
 Actual results only, newest first. Labels: **mocked** (local RSA key instead of ThunderID, scripted model instead of Ollama; runs in CI), **laptop** (verified on the developer laptop: Windows 11, 16 GB RAM, Ollama `qwen3.5:4b`, ThunderID 1.1.1 in Docker), **not verified**.
 
+## 2026-12-28
+
+ThunderID here is a separate throwaway instance of the same version, made with the project's own `compose.yaml` and `scripts/setup_identities.py`. The project's main instance was set up fresh the same day; its identities are **not verified** until its owner runs the setup script.
+
+| Check | Label | Result |
+|---|---|---|
+| All test files | mocked | 146 passed |
+| `integration.full_demo_check`: both humans sign in through ThunderID in Edge, failure injected, real model investigates, administrator approves, recovery agent restarts | laptop, real ThunderID, real model, real browser | **11/11 PASS**; proposal 10 s after the incident |
+| `integration.identity_check` | laptop, real ThunderID tokens | **19/19 PASS** |
+| `integration.ui_check` | laptop, real browser, mocked identity, scripted model | 11/11 PASS |
+| `opsguard.py` starts the services, API, MCP server and both agents together | laptop | PASS |
+| `scripts.setup_identities`: first run, second run, wrong password | laptop, real ThunderID | creates 11 items / keeps all 11 / refused |
+| ThunderID stopped, removed and started again | laptop | all 11 items kept, setup skipped |
+| Damage check in `db-init`, on a copy of the damaged database | laptop | refuses to start |
+
+Failures found on the way:
+- The main ThunderID database was damaged (`database disk image is malformed`), so its console could not sign anyone in. The backup of 23 Dec 02:12 has the same damage; the one of 01:12 is intact. Probable cause, not proven: the old `db-init` copied a new database file next to the previous write-ahead log.
+- The first investigation after a cold start failed: the model did not answer within 120 s with 1 GB of memory free. OpsGuard recorded the failure and proposed nothing. The investigator now loads the model before it takes work.
+- Two sign-ins at the same instant: ThunderID refused one with `database is locked`. OpsGuard denied and audited it. The check now signs in one user after the other.
+
 ## 2026-12-23
 
 | Check | Label | Result |

@@ -1,7 +1,15 @@
 # OpsGuard AI | Progress
 
-**Last updated:** 2026-12-23 · **Target:** finished 6 Jan 2027 (reported deadline 7 Jan, unconfirmed)
-**Current:** M5 dashboard and one-command start built (mocked identity). Real ThunderID run waits on the console batch.
+**Last updated:** 2026-12-28 · **Target:** finished 6 Jan 2027 (reported deadline 7 Jan, unconfirmed)
+**Current:** M6. The whole product is verified with real ThunderID, the real model and a real browser on a throwaway ThunderID instance. The main instance is fresh and healthy; its identities wait for you to run one command (Next action).
+
+## 28 Dec (details in docs/test-results.md)
+- **Main ThunderID database was damaged**, which is why console setup could not work. Already damaged in the 23 Dec 02:12 backup; nothing of value was in it. Now on a new volume (`thunderid-db2`). The old volume is kept, unused. Backup: `..\opsguard-backups\thunderid-20261228-*-damaged-before-new-volume`.
+- `db-init` now refuses to start on a damaged database.
+- `scripts/setup_identities.py` replaces the console batch, using ThunderID's API. Rerunning is safe.
+- Investigator loads the model before claiming work: a cold load had outlasted the 120 s limit.
+- Real runs: `full_demo_check` 11/11, `identity_check` 19/19. Mocked: 146 passed.
+- The throwaway instance's containers are removed. Its three volumes `opsguard-tidtest_*` remain, because the rules forbid deleting volumes; they hold only test identities.
 
 ## Assessment 2026-12-23 (verified on this laptop unless marked)
 | Milestone | State | Evidence |
@@ -52,11 +60,11 @@ Each was reproduced by a failing test first:
 ## Plan
 1. ~~M2 rework~~ done.
 2. ~~M3/M4 workflow without UI~~ done (mocked + real model); real ThunderID run pending step 3.
-3. **Waiting on you:** ThunderID console batch (in chat, 23 Dec), then `uv run python -m integration.identity_check`, then a dashboard sign-in for both humans, then the token-exchange test.
+3. **Waiting on you:** `scripts.setup_identities` on the main instance (replaces the console batch), then both checks. The token-exchange test is dropped: OpsGuard does not use it.
 4. ~~M5: dashboard in `frontend/`, start command `opsguard.py`, CI frontend job~~ built; CI job has not run yet (nothing pushed).
-5. M6 (1-4 Jan): e2e demo run with real ThunderID + Ollama, clean clone, docs, demo rehearsal. 5-6 Jan: fixes only.
+5. M6 (1-4 Jan): ~~e2e demo run with real ThunderID + Ollama, docs~~ done 28 Dec; demo rehearsal open. 5-6 Jan: fixes only.
 
 ## Next action
-1. User: finish `docs/setup.md` step 3 (ThunderID console) and add the five `.env` values.
-2. Then: `uv run python opsguard.py`, `integration.identity_check`, both human sign-ins, `agents.denied_restart`, the full payments/http500 demo. Record results.
-3. Meanwhile (no ThunderID needed): SECURITY refresh, `docs/architecture.md`, `threat-model.md`, `demo-script.md`, `submission-checklist.md`, `blog-post.md`, clean-clone test.
+1. User: save the new `admin` password (`docker logs opsguard-thunderid-thunderid-setup-1`), then run `uv run python -m scripts.setup_identities`.
+2. Then on the main instance: `uv run python opsguard.py`, `integration.identity_check`, `integration.full_demo_check`. Record results.
+3. User: push so CI runs, rehearse `docs/demo-script.md`, review `docs/blog-post.md`, work through `docs/submission-checklist.md`.

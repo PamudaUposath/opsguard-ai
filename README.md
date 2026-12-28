@@ -8,7 +8,7 @@ Built for the ThunderID Community Day Colombo 2026 Grand Prize Challenge by Pamu
 
 ## Status
 
-The workflow and dashboard are built and pass their tests with a mocked identity provider. The full run with real ThunderID identities is **not verified yet**. See [docs/test-results.md](docs/test-results.md). All services and failures are simulated, and this is not production software.
+The full workflow has run on the developer laptop with real ThunderID sign-ins, a real local model and real agent identities. Automated tests use a mocked identity provider. See [docs/test-results.md](docs/test-results.md) for what was and was not checked. All services and failures are simulated, and this is not production software.
 
 ## How it works
 
@@ -18,7 +18,7 @@ The workflow and dashboard are built and pass their tests with a mocked identity
 4. The recovery agent, a separate identity, uses the approval and checks the service is healthy.
 5. Every decision, including refusals, goes to an append-only audit log.
 
-Who may do what: [docs/permissions.md](docs/permissions.md).
+Who may do what: [docs/permissions.md](docs/permissions.md). How it fits together: [docs/architecture.md](docs/architecture.md). What it defends against, and what it does not: [docs/threat-model.md](docs/threat-model.md).
 
 ## Stack
 

@@ -13,6 +13,9 @@ Please do not open a public issue. Use GitHub's **Report a vulnerability** (priv
 - TLS verification is never disabled; trust ThunderID's local certificate explicitly.
 - Logs, metrics and tool output are treated as untrusted input to the AI model.
 - Critical actions require server-enforced permissions and human approval, independent of model output.
+- Approving and executing are separate powers. No identity holds both.
+
+Threats, defences and known limits: [docs/threat-model.md](docs/threat-model.md).
 
 ## Supported versions
 
