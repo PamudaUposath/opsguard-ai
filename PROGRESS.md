@@ -8,7 +8,7 @@
 - `db-init` now refuses to start on a damaged database.
 - `scripts/setup_identities.py` replaces the console batch, using ThunderID's API. Rerunning is safe.
 - Investigator loads the model before claiming work: a cold load had outlasted the 120 s limit.
-- Real runs: `full_demo_check` 11/11, `identity_check` 19/19. Mocked: 146 passed.
+- Real runs: `full_demo_check` 11/11, `identity_check` 19/19. Mocked: 146 passed. Clean clone passes.
 - The throwaway instance's containers are removed. Its three volumes `opsguard-tidtest_*` remain, because the rules forbid deleting volumes; they hold only test identities.
 
 ## Assessment 2026-12-23 (verified on this laptop unless marked)
