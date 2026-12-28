@@ -167,14 +167,27 @@ def make_llm():
     return ChatOllama(model=os.getenv("OLLAMA_MODEL", "qwen3.5:4b"),
                       base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434"),
                       num_ctx=int(os.getenv("OLLAMA_NUM_CTX", "8192")), temperature=0, reasoning=False,
-                      num_predict=600, client_kwargs={"timeout": 120})
+                      num_predict=600, client_kwargs={"timeout": 120}, keep_alive="30m")
+
+
+async def warm_up(llm, attempts: int = 3, pause: float = 2) -> bool:
+    """Load the model before claiming work: a cold load can outlast a whole investigation."""
+    for _ in range(attempts):
+        try:
+            await llm.ainvoke("Reply with OK")
+            return True
+        except Exception as e:
+            print(f"investigator: model not ready: {type(e).__name__}")
+            await asyncio.sleep(pause)
+    return False  # carry on: an investigation then fails visibly and proposes nothing
 
 
 async def main(once: bool) -> int:
     load_dotenv()
     tokens = TokenSource.from_env("INVESTIGATOR", SCOPES, min_valid=TIME_LIMIT + 60)  # must outlive one run
     llm, model = make_llm(), os.getenv("OLLAMA_MODEL", "qwen3.5:4b")
-    print(f"investigator: model {model}; waiting for queued investigations")
+    ready = await warm_up(llm)
+    print(f"investigator: model {model} {'ready' if ready else 'NOT READY'}; waiting for queued investigations")
     while True:
         result = None
         try:

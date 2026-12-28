@@ -10,6 +10,7 @@ import itertools
 import time
 
 import httpx
+import pytest
 from fastmcp import Client
 from langchain_core.messages import AIMessage
 
@@ -229,3 +230,28 @@ def test_token_is_renewed_before_a_long_run_can_outlive_it(monkeypatch):
     now = time.time()
     monkeypatch.setattr(common.time, "time", lambda: now + 3600 - 120)  # valid, but not for a whole investigation
     assert source.get() == "t2"
+
+
+# ---- cold model: found on the laptop 2026-12-28, the first load after a boot outlasted one investigation ----
+class ColdModel:
+    def __init__(self, failures: int):
+        self.failures, self.asked = failures, 0
+
+    async def ainvoke(self, _):
+        self.asked += 1
+        if self.asked <= self.failures:
+            raise TimeoutError("still loading")
+        return AIMessage(content="OK")
+
+
+@pytest.mark.parametrize("failures, ready, asked", [(0, True, 1), (2, True, 3), (99, False, 3)])
+async def test_model_is_loaded_before_any_investigation_is_claimed(failures, ready, asked):
+    from agents.investigator import warm_up
+    llm = ColdModel(failures)
+    assert await warm_up(llm, attempts=3, pause=0) is ready
+    assert llm.asked == asked
+
+
+def test_model_stays_loaded_between_incidents():
+    from agents.investigator import make_llm
+    assert make_llm().keep_alive == "30m"
