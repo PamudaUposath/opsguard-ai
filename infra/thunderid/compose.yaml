@@ -1,6 +1,6 @@
 # ThunderID local quick-start, adapted from the official v1.1.1 file:
 # https://github.com/thunder-id/thunderid/blob/v1.1.1/install/quick-start/docker-compose.yml
-# Changes (see PROGRESS.md, verified 2026-12-23 on throwaway volumes):
+# Changes (verified 2026-12-23 on throwaway volumes):
 # - Image tag pinned via THUNDERID_TAG instead of `latest`.
 # - Port bound to 127.0.0.1 only.
 # - Data safety: upstream db-init ran `cp` on EVERY `up`, overwriting the identity database

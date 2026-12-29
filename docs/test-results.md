@@ -54,4 +54,4 @@ Notes on the real-model runs:
 ## 2026-12-16 (M0, before the ThunderID data loss)
 | Check | Label | Result |
 |---|---|---|
-| Human sign-in (code + PKCE), agent token (client credentials), MCP token validation, allowed and denied tool calls, Ollama tool call, LangChain agent over protected MCP | laptop | 8/8 PASS (details in PROGRESS.md history) |
+| Human sign-in (code + PKCE), agent token (client credentials), MCP token validation, allowed and denied tool calls, Ollama tool call, LangChain agent over protected MCP | laptop | 8/8 PASS |
