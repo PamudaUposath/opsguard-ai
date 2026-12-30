@@ -2,6 +2,21 @@
 
 Actual results only, newest first. Labels: **mocked** (local RSA key instead of ThunderID, scripted model instead of Ollama; runs in CI), **laptop** (verified on the developer laptop: Windows 11, 16 GB RAM, Ollama `qwen3.5:4b`, ThunderID 1.1.1 in Docker), **not verified**.
 
+## 2026-12-30
+
+All rows ran against the main ThunderID instance, except the mocked tests.
+
+| Check | Label | Result |
+|---|---|---|
+| All test files | mocked | 146 passed |
+| `integration.identity_check` | laptop, real ThunderID tokens | **19/19 PASS** |
+| `integration.full_demo_check`: both humans sign in, failure injected, real model investigates, administrator approves, recovery agent restarts | laptop, real ThunderID, real model, real browser | **11/11 PASS**; proposal after 9 s |
+| ThunderID discovery and signing keys; connection without the local CA | laptop, real ThunderID | PASS; refused |
+| Dashboard authorization request: valid / wrong redirect address / no PKCE | laptop, real ThunderID | login starts / refused / refused |
+| Token request with a wrong agent secret | laptop, real ThunderID | refused (HTTP 401) |
+
+Note: the recovery agent logged one `ReadError` after the approved restart had completed. It did not recur before OpsGuard was stopped, shortly after the check. Cause not known.
+
 ## 2026-12-28
 
 Unless a row says "main instance", ThunderID here is a separate throwaway instance of the same version, made with the project's own `compose.yaml` and `scripts/setup_identities.py`.
@@ -11,8 +26,8 @@ Unless a row says "main instance", ThunderID here is a separate throwaway instan
 | All test files | mocked | 146 passed |
 | `integration.full_demo_check`: both humans sign in through ThunderID in Edge, failure injected, real model investigates, administrator approves, recovery agent restarts | laptop, real ThunderID, real model, real browser | **11/11 PASS**; proposal 10 s after the incident |
 | `integration.identity_check` | laptop, real ThunderID tokens | **19/19 PASS** |
-| `integration.identity_check` on the main instance, after its owner ran `scripts.setup_identities` | laptop, real ThunderID tokens | **19/19 PASS** |
-| `integration.full_demo_check` on the main instance | not verified | first try: OpsGuard was not running |
+| `integration.identity_check` on the main instance, after running `scripts.setup_identities` | laptop, real ThunderID tokens | **19/19 PASS** |
+| `integration.full_demo_check` on the main instance | laptop, verified later | **11/11 PASS**, see the newest section. The first try did not run: OpsGuard was not running |
 | `integration.ui_check` | laptop, real browser, mocked identity, scripted model | 11/11 PASS |
 | `opsguard.py` starts the services, API, MCP server and both agents together | laptop | PASS |
 | `scripts.setup_identities`: first run, second run, wrong password | laptop, real ThunderID | creates 11 items / keeps all 11 / refused |
@@ -22,8 +37,8 @@ Unless a row says "main instance", ThunderID here is a separate throwaway instan
 | Main ThunderID instance: set up on a new volume, then a second `up` | laptop | set up once; database intact and unchanged |
 | Damage check in `db-init`, on a copy of the damaged database | laptop | refuses to start |
 
-Failures found on the way:
-- The main ThunderID database was damaged (`database disk image is malformed`), so its console could not sign anyone in. The backup of 23 Dec 02:12 has the same damage; the one of 01:12 is intact. Probable cause, not proven: the old `db-init` copied a new database file next to the previous write-ahead log.
+Problems found during these checks:
+- The main ThunderID database was damaged (`database disk image is malformed`), so its console could not sign anyone in. The newer of two backups has the same damage; the older one is intact. Probable cause, not proven: the old `db-init` copied a new database file next to the previous write-ahead log.
 - The first investigation after a cold start failed: the model did not answer within 120 s with 1 GB of memory free. OpsGuard recorded the failure and proposed nothing. The investigator now loads the model before it takes work.
 - Two sign-ins at the same instant: ThunderID refused one with `database is locked`. OpsGuard denied and audited it. The check now signs in one user after the other.
 
@@ -45,13 +60,14 @@ Failures found on the way:
 | ThunderID `db-init` overwrites data on every `up` (upstream compose) | laptop, throwaway volume | **confirmed** |
 | Fixed compose: fresh volume / restart of every container / copy of the real DB with its changes only in the WAL | laptop, throwaway volumes | set up once and served / setup skipped / byte-identical, setup skipped |
 | Secret scan of every blob in Git history (54) | laptop | 0 hits |
-| Real ThunderID tokens (agents, dashboard sign-in, claims, token exchange) | not verified | ThunderID data was wiped twice on 22 Dec (19:29 and 20:41 UTC); console setup pending |
+| Real ThunderID tokens (agents, dashboard sign-in, claims, token exchange) | laptop, verified later | **PASS**: 19/19 and 11/11, see the newest section. Could not be tested in this round, because the ThunderID data had been lost |
 
 Notes on the real-model runs:
 - First round: the model looped on `get_incident` until the iteration limit in 2 of 4 runs. Fix: identical repeat calls are refused without re-running them, and the final iteration has no tools, so the model must answer.
 - Second round: the model read the log line "failure injection ... (synthetic test control)" as a reason to do nothing. The logs must stay labelled synthetic, so the prompt now says that injected failures are to be treated as real and that a restart is the only recovery.
 
-## 2026-12-16 (M0, before the ThunderID data loss)
+## 2026-12-16 (first identity test, before the ThunderID data loss)
+
 | Check | Label | Result |
 |---|---|---|
 | Human sign-in (code + PKCE), agent token (client credentials), MCP token validation, allowed and denied tool calls, Ollama tool call, LangChain agent over protected MCP | laptop | 8/8 PASS |

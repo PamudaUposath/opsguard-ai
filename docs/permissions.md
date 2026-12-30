@@ -13,7 +13,7 @@ Approving and executing are separate powers. No identity holds both. Every check
 
 ## Resource servers and permission handles
 
-Handles are flat, lowercase and hyphenated: the same format ThunderID 1.1.1 accepted for `services-read` in M0. Handles cannot be renamed.
+Handles are flat, lowercase and hyphenated: the format ThunderID 1.1.1 accepts. Handles cannot be renamed.
 
 | Resource server | Identifier (token `aud`) | Handles |
 |---|---|---|
@@ -29,7 +29,7 @@ Handles are flat, lowercase and hyphenated: the same format ThunderID 1.1.1 acce
 | OpsGuard Investigator Agent | MCP | `services-read`, `logs-read`, `incidents-read`, `investigation-submit` | agent `opsguard-investigator` |
 | OpsGuard Recovery Agent | MCP | `services-restart` | agent `opsguard-recovery` |
 
-No human role holds `services-restart` (it exists only on the MCP resource server). In M0 the administrator held it; that was removed (tested by `test_no_human_role_holds_restart`).
+No human role holds `services-restart` (it exists only on the MCP resource server; tested by `test_no_human_role_holds_restart`).
 
 ## How identity type is decided
 
